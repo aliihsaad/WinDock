@@ -4,7 +4,8 @@ A reliability release: running apps come to the front, closed apps reopen, no
 temporary DLL for antivirus software to report, laptop brightness without false
 errors, a dock backup, and startup that recovers after a crash. See
 [the changelog](../CHANGELOG.md) and
-[PR #64](https://github.com/aliihsaad/WinDock/pull/64).
+[PR #64](https://github.com/aliihsaad/WinDock/pull/64). Package details are in
+[GITHUB_RELEASE_0.3.3.md](GITHUB_RELEASE_0.3.3.md).
 
 On December 24, 2026, the user confirmed on their physical Android phone that a
 running app comes to the front and that a closed app reopens, using a Windows test
