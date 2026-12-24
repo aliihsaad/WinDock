@@ -122,13 +122,8 @@ internal static class Program
 
     private const int SW_RESTORE = 9;
 
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
-    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
 
     private static int Focus(string[] args)
     {
@@ -147,18 +142,9 @@ internal static class Program
 
         if (IsIconic(hWnd)) ShowWindow(hWnd, SW_RESTORE);
 
-        // Sharing input state can assist activation, but does not grant foreground
-        // permission. Windows can still reject a background caller; preserve the
-        // failure result instead of claiming activation succeeded.
-        var foreground = GetForegroundWindow();
-        var foreThread = GetWindowThreadProcessId(foreground, out _);
-        var thisThread = GetCurrentThreadId();
-
-        if (foreThread != thisThread) AttachThreadInput(thisThread, foreThread, true);
-        var ok = SetForegroundWindow(hWnd);
-        if (foreThread != thisThread) AttachThreadInput(thisThread, foreThread, false);
-
-        return ok ? 0 : 2;
+        if (Foreground.Bring(hWnd)) return 0;
+        Console.Error.WriteLine("focus: Windows refused to bring the window forward");
+        return 2;
     }
 
     private const uint WM_CLOSE = 0x0010;

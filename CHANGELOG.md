@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Tapping an app that is already running brings it to the front. Windows could
+  refuse this before, and the phone showed an error.
+- Tapping an app that was closed on the PC opens it again instead of showing an error.
+- Windows: list running apps without PowerShell compiling code. The temporary DLL
+  this created was reported as malware by Bitdefender (#63). It is also faster.
+- Laptop brightness no longer shows an error after the brightness has changed (#52).
+- Dock saves keep a backup, which is restored if the file is damaged, for example
+  after a power cut. Two phones can save at the same time.
+- WinDock starts again after a crash that left its startup lock behind.
 - Native iPhone companion source and simulator checks remain in development;
   no installable iPhone release is included.
 

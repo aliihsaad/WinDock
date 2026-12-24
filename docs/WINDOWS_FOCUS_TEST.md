@@ -1,5 +1,36 @@
 # Native Windows focus smoke: root cause and test setup
 
+## Update, 24 December 2026: fixed in the helper
+
+The refusal described below also affected real use. The tray is started by
+Explorer, so a tap on the phone always reached Windows from a background program.
+
+`native/win/Foreground.cs` now sends one empty mouse event before
+`SetForegroundWindow`. Windows then sees the helper as the source of the latest
+input and allows the change. The event moves nothing and presses nothing, and no
+Windows setting changes. PowerToys FancyZones uses the same approach. The
+`AttachThreadInput` calls were removed because they made no difference.
+
+Measured on Windows 11 (26300) with an unrelated app in front. The runner was
+started by Explorer, like the tray, and the actual foreground process was checked:
+
+| Helper | Window came to the front |
+| --- | --- |
+| Before (0.3.2 focus code) | 0/10 |
+| After | 10/10 |
+| After, target window minimized | 5/5 |
+
+How the runner is started matters. From a terminal or an automation tool that
+is itself in front, the old code also passes, so that is not a valid check.
+
+Windows can still refuse, and the helper then reports the failure as before. An
+app running as administrator in front is a likely case. It was not tested.
+
+The rest of this document is the original investigation. Its statement that the
+application has no workaround describes v0.2.6.
+
+## Original investigation
+
 Investigation: 30 October 2026, branch `play-store-integration-v0.2.6`.
 
 **The failure predates the Play integration and is caused by Windows denying

@@ -228,13 +228,14 @@ feature works.
 ## What you can do
 
 - **Launch your Windows apps.** Pin classic Start Menu shortcuts and packaged
-  apps, including Claude and ChatGPT, with their real icons. Tap to launch or
-  bring an app forward when Windows permits it.
+  apps, including Claude and ChatGPT, with their real icons. Tap to launch an
+  app or bring it forward.
 - **Build your own dock.** Choose 4, 6, or 8 icons per page. Hold to rearrange,
   drag to an edge to move between pages, and swipe left or right to navigate.
 - **Set the mood.** Choose one of eight backgrounds, from an aurora to reeded glass,
   and a glass style. The landscape interface
-  opens to large icons; swipe up for Apps, Controls, Capture, and Appearance.
+  opens to large icons; swipe up for Apps and Appearance, or down for Controls
+  and Capture.
 - **Control the essentials.** Adjust volume and supported display brightness,
   control media playback, or use Windows power actions.
 - **Capture your main monitor.** Save full-resolution PNG screenshots to
@@ -248,7 +249,7 @@ capture folders and offers optional startup with Windows during installation.
 
 ## Touchpad, keyboard and signatures
 
-Swipe up and choose **Touch & sign**. The touchpad moves the PC cursor with one
+Swipe down and choose **Touch & sign**. The touchpad moves the PC cursor with one
 finger, taps for left-click, and uses two fingers for scrolling or right-click.
 The dark, edge-to-edge surface shows a soft glow under each finger. Back and
 Signature sit at the bottom left, click/drag controls in the middle, and Speed
