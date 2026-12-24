@@ -197,6 +197,14 @@ const phoneApi = async (path, { method, body }) => {
 const firefox = { id: "c:/apps/firefox.exe", pid: 4812 };
 t.equal(await openApp(firefox.id, firefox, phoneApi), "focused", "tapping an app that is still running brings it forward");
 t.deepEqual(helperCalls.at(-1), ["focus", "4812"], "a running app is focused, not started twice");
+// The app was restarted on the PC: same app, new pid. The phone still sends the old one.
+const restarted = { ...firefox, pid: 1111 };
+t.equal(await openApp(firefox.id, restarted, phoneApi), "focused", "tapping an app that was restarted on the PC brings it forward");
+t.deepEqual(helperCalls.at(-1), ["focus", "4812"], "the restarted app is focused by its current pid, not opened a second time");
+const beforeClose = helperCalls.filter((c) => c[0] === "close").length;
+t.equal((await call("/api/apps/close", { method: "POST", body: { pid: 1111, id: firefox.id } })).status, 404,
+  "close never picks another process than the one the phone asked for");
+t.equal(helperCalls.filter((c) => c[0] === "close").length, beforeClose, "nothing is closed for an outdated pid");
 const stillRunning = RUNNING;
 RUNNING = "[]"; // Closed on the PC; this phone has not heard about it yet.
 t.equal(await openApp(firefox.id, firefox, phoneApi), "opened", "tapping an app that was closed on the PC opens it again");

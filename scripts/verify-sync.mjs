@@ -33,10 +33,16 @@ t.ok(Array.isArray(snap.tiles), "a snapshot carries tiles");
 let RUNNING = JSON.stringify([
   { Id: 4812, ProcessName: "firefox", MainWindowTitle: "FF", Handle: 12, Path: "C:\\Apps\\firefox.exe" },
 ]);
+let slowRead = null; // Holds back the next read of the running apps.
 const provider = createWindowsProvider({
   helperPath: "H.exe",
   exec: async (file, args) => {
-    if (file === "H.exe") return { stdout: args[0] === "running" ? RUNNING : "" };
+    if (file === "H.exe" && args[0] === "running") {
+      const seen = RUNNING;
+      await slowRead;
+      return { stdout: seen };
+    }
+    if (file === "H.exe") return { stdout: "" };
     const script = args[args.length - 1];
     if (script.includes("WScript.Shell")) return { stdout: "[]" };
     return { stdout: "{}" };
@@ -134,6 +140,7 @@ t.equal(latest.tiles[0].verb, "mute-toggle", "the broadcast snapshot carries the
 
 // The app was closed on the PC, so a phone acting on its old list is told, and
 // every phone gets the current one.
+const REOPENED = RUNNING;
 RUNNING = "[]";
 const framesBeforeStale = frames.length;
 const stale = await fetch(`${base}/api/apps/focus`, {
@@ -145,6 +152,19 @@ t.equal(stale.status, 404, "focusing an app that was closed on the PC is refused
 await new Promise((r) => setTimeout(r, 250));
 t.equal(frames.length, framesBeforeStale + 1, "a phone with an outdated list triggers one fresh snapshot");
 t.equal(frames.at(-1).running.length, 0, "the fresh snapshot no longer lists the closed app");
+
+// Two updates overlap, and the one that started first finishes last.
+let finishOlder;
+slowRead = new Promise((resolve) => { finishOlder = resolve; });
+const older = app.hub.broadcast();
+await new Promise((r) => setTimeout(r, 50));
+slowRead = null;
+RUNNING = REOPENED;
+await app.hub.broadcast();
+finishOlder();
+await older;
+await new Promise((r) => setTimeout(r, 100));
+t.equal(frames.at(-1).running.length, 1, "an older snapshot never replaces a newer one on the phone");
 
 live.close();
 await new Promise((r) => setTimeout(r, 100));

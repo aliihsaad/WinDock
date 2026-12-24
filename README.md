@@ -228,8 +228,8 @@ feature works.
 ## What you can do
 
 - **Launch your Windows apps.** Pin classic Start Menu shortcuts and packaged
-  apps, including Claude and ChatGPT, with their real icons. Tap to launch an
-  app or bring it forward.
+  apps, including Claude and ChatGPT, with their real icons. Tap to launch or
+  bring an app forward when Windows permits it.
 - **Build your own dock.** Choose 4, 6, or 8 icons per page. Hold to rearrange,
   drag to an edge to move between pages, and swipe left or right to navigate.
 - **Set the mood.** Choose one of eight backgrounds, from an aurora to reeded glass,

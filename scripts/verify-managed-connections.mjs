@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, rmdir, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request as httpsRequest } from "node:https";
@@ -122,21 +122,18 @@ try {
   await reject(managedTls(join(directory, "other.json"), "22222222-2222-4222-8222-222222222222"), /missing|unreadable/i);
   const identityFile = join(restarted.directory, "identity.json"), original = await readFile(identityFile);
   await writeFile(identityFile, "broken"); await reject(managedTls(path, id), /unreadable/i); await writeFile(identityFile, original);
-  // A crash or power cut during startup leaves the lock behind. It must not block WinDock forever.
-  const lock = join(restarted.directory, "identity.lock");
-  const leftBehind = async (ageMs) => { await mkdir(lock); const time = new Date(Date.now() - ageMs); await utimes(lock, time, time); };
-  const lockGone = () => stat(lock).then(() => false, (error) => error.code === "ENOENT");
-  await leftBehind(60 * 60000);
-  check((await managedTls(path, id)).ca === restarted.ca, "a leftover startup lock is cleared and the paired identity is kept");
-  check(await lockGone(), "the lock is released after recovery");
-  await leftBehind(-60 * 60000);
-  check((await managedTls(path, id)).ca === restarted.ca, "a leftover lock dated in the future is cleared after a clock change");
-  // A lock that another WinDock is using right now is respected.
-  await mkdir(lock);
-  let released = false;
-  const release = new Promise((resolve) => setTimeout(resolve, 3000)).then(() => { released = true; return rmdir(lock); });
-  const waited = await managedTls(path, id);
-  check(released && waited.ca === restarted.ca, "a lock in use is waited for, not taken over");
-  await release;
+  // Versions up to 0.3.2 used a lock that a crash or power cut could leave behind. It must never block a start.
+  await mkdir(join(restarted.directory, "identity.lock"));
+  check((await managedTls(path, id)).ca === restarted.ca, "a leftover startup lock is ignored and the paired identity is kept");
+  // Several copies starting for the first time at once must agree on one identity, even next to an old lock.
+  for (let round = 0; round < 3; round++) {
+    const first = join(directory, `first-${round}.json`), old = new Date(Date.now() - 60 * 60000);
+    const leftover = join(`${first}.secure`, "identity.lock");
+    await mkdir(leftover, { recursive: true }); await utimes(leftover, old, old);
+    const started = await Promise.allSettled(Array.from({ length: 4 }, () => managedTls(first, id)));
+    check(started.every((s) => s.status === "fulfilled"), `every simultaneous first start succeeds: ${started.find((s) => s.reason)?.reason}`);
+    check(new Set(started.map((s) => s.value.ca)).size === 1, "simultaneous first starts share one identity");
+    check((await managedTls(first, id)).ca === started[0].value.ca, "the shared identity is the one that was saved");
+  }
   console.log(`managed-connections verification passed (${checks} checks)`);
 } finally { await stop(app); await rm(directory, { recursive: true, force: true }); }
