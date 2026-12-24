@@ -34,10 +34,15 @@ t.ok(Array.isArray(snap.tiles), "a snapshot carries tiles");
 let RUNNING = JSON.stringify([
   { Id: 4812, ProcessName: "firefox", MainWindowTitle: "FF", Handle: 12, Path: "C:\\Apps\\firefox.exe" },
 ]);
+let stuckCheck = null; // Holds back the check for running apps.
 const provider = createWindowsProvider({
   helperPath: "H.exe",
   exec: async (file, args) => {
-    if (file === "H.exe") return { stdout: args[0] === "running" ? RUNNING : "" };
+    if (file === "H.exe" && args[0] === "running") {
+      await stuckCheck;
+      return { stdout: RUNNING };
+    }
+    if (file === "H.exe") return { stdout: "" };
     const script = args[args.length - 1];
     if (script.includes("WScript.Shell")) return { stdout: "[]" };
     return { stdout: "{}" };
@@ -132,6 +137,23 @@ t.ok(frames.length >= 2, `a change broadcasts a new snapshot (frames: ${frames.l
 const latest = frames.at(-1);
 t.equal(latest.tiles.length, 1, "the broadcast snapshot carries the new tile");
 t.equal(latest.tiles[0].verb, "mute-toggle", "the broadcast snapshot carries the correct tile");
+
+// The check for running apps hangs. The Android app gives up on an answer after 8 seconds.
+let releaseCheck;
+stuckCheck = new Promise((r) => { releaseCheck = r; });
+const savedWhileStuck = await Promise.race([
+  fetch(`${base}/api/tiles`, {
+    method: "PUT",
+    headers: { "content-type": "application/json", cookie, origin: base },
+    body: JSON.stringify({ tiles: [{ kind: "control", verb: "volume-up", label: "Louder" }] }),
+  }).then((r) => r.status),
+  new Promise((r) => setTimeout(r, 5000, "no answer")),
+]);
+t.equal(savedWhileStuck, 200, "a finished save is answered although the update for the phones hangs");
+stuckCheck = null;
+releaseCheck();
+await new Promise((r) => setTimeout(r, 250));
+t.equal(frames.at(-1).tiles[0].verb, "volume-up", "the phones still get that update afterwards");
 
 // The app was closed on the PC, so a phone acting on its old list is told, and
 // every phone gets the current one.

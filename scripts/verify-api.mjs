@@ -18,6 +18,7 @@ const INSTALLED = JSON.stringify([
   { name: "Firefox", target: "C:\\Apps\\firefox.exe", args: "", icon: "", source: "startmenu" },
   { name: "Notepad", target: "C:\\Windows\\notepad.exe", args: "", icon: "", source: "startmenu" },
 ]);
+let heldCheck = null; // Holds back the answer of a check that already looked at the PC.
 let RUNNING = JSON.stringify([
   { Id: 4812, ProcessName: "firefox", MainWindowTitle: "FF", Handle: 12, Path: "C:\\Apps\\firefox.exe" },
 ]);
@@ -29,7 +30,9 @@ const provider = createWindowsProvider({
     if (file === "H.exe") {
       if (args[0] === "running") {
         if (RUNNING === null) throw new Error("the helper did not answer");
-        return { stdout: RUNNING };
+        const seen = RUNNING;
+        await heldCheck;
+        return { stdout: seen };
       }
       helperCalls.push(args);
       if (args[0] === "control" && args[1] === "brightness-set") throw new Error("unsupported monitor; private native diagnostics");
@@ -215,11 +218,32 @@ t.deepEqual(helperCalls.at(-1), ["launch", "C:\\Apps\\firefox.exe"], "the closed
 t.equal(await openApp(firefox.id, undefined, phoneApi), "opened", "tapping an app that is not running opens it");
 RUNNING = stillRunning;
 // The check itself fails. That says nothing about whether the app is running.
+await call("/api/state"); // The last check that worked saw the app running.
 RUNNING = null;
 const beforeFailedCheck = helperCalls.length;
 t.equal((await call("/api/state")).json.running.length, 1, "a failed check keeps the last known running apps");
 await t.rejects(() => openApp(firefox.id, firefox, phoneApi), "a failed check is reported, not mistaken for a closed app");
 t.equal(helperCalls.length, beforeFailedCheck, "a failed check never opens a second copy");
+
+// Two checks overlap. The older one answers last and must not become the last known list.
+let releaseCheck;
+RUNNING = stillRunning;
+heldCheck = new Promise((r) => { releaseCheck = r; });
+const olderCheck = call("/api/state");
+await new Promise((r) => setTimeout(r, 60));
+heldCheck = null;
+RUNNING = "[]";
+await call("/api/state");
+releaseCheck();
+await olderCheck;
+RUNNING = null;
+t.deepEqual((await call("/api/state")).json.running, [], "an older check never replaces the last known list");
+
+// A tap that finds the app counts as a check too.
+RUNNING = JSON.stringify([{ ...JSON.parse(stillRunning)[0], Id: 5150 }]);
+t.equal((await call("/api/apps/focus", { method: "POST", body: { pid: firefox.pid, id: firefox.id } })).json.pid, 5150, "a restarted app is focused");
+RUNNING = null;
+t.equal((await call("/api/state")).json.running[0]?.pid, 5150, "the list found by a tap is remembered");
 RUNNING = stillRunning;
 const refused = async (path, options) => {
   if (path === "/api/apps/focus") throw Object.assign(new Error("Windows refused"), { status: 500 });

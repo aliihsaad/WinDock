@@ -11,6 +11,7 @@ import { createServer as createHttpsServer } from "node:https";
 import { hostname } from "node:os";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { createProvider } from "./src/platform/index.js";
 import { validateControl, isDestructiveVerb, CONTROL_VERBS } from "./src/platform/contract.js";
 import { createConfigStore } from "./src/config.js";
@@ -190,12 +191,24 @@ export async function createApp({
     return [...apps, ...folders, ...links];
   }
 
-  let lastRunning = [];
+  // Checks can overlap, so an older one never replaces the last known list of a newer one.
+  let lastRunning = [], startedChecks = 0, newestCheck = 0;
+  async function runningApps() {
+    const check = ++startedChecks;
+    const apps = await provider.listRunningApps();
+    if (check > newestCheck) { newestCheck = check; lastRunning = apps; }
+    return apps;
+  }
+
+  // Phones get a change before its answer, so an older snapshot cannot follow it.
+  // A slow check must not turn the finished action into a timeout on the phone.
+  const updatePhones = () => Promise.race([hub.broadcast(), delay(2000, null, { ref: false })]);
+
   async function dockState() {
     const [config, running] = await Promise.all([
       configStore.load(),
       // A failed check does not mean that every app was closed, so keep the last known list.
-      provider.listRunningApps().then((apps) => (lastRunning = apps), () => lastRunning),
+      runningApps().catch(() => lastRunning),
     ]);
     const runningIds = new Set(running.map((r) => r.id));
     return {
@@ -455,7 +468,7 @@ export async function createApp({
       if (path === "/api/tiles" && req.method === "PUT") {
         const body = await readJsonBody(req);
         const saved = await configStore.save({ tiles: body.tiles });
-        await hub.broadcast();
+        await updatePhones();
         return sendJson(res, 200, saved);
       }
 
@@ -467,7 +480,7 @@ export async function createApp({
         if (app.source === "link") await provider.openLink(app);
         else if (app.source === "folder") await provider.openFolder(app);
         else await provider.launchApp(app);
-        await hub.broadcast();
+        await updatePhones();
         return sendJson(res, 200, { ok: true, id: app.id });
       }
 
@@ -477,7 +490,7 @@ export async function createApp({
         if (!Number.isInteger(pid) || pid <= 0) {
           return sendJson(res, 400, { error: "pid must be a positive integer" });
         }
-        const running = await provider.listRunningApps();
+        const running = await runningApps();
         // Browser web apps share the browser's pid, so the app id picks the window.
         const id = typeof body.id === "string" ? body.id : null;
         const focusing = path.endsWith("focus");
@@ -491,7 +504,7 @@ export async function createApp({
         }
         if (focusing) await provider.focusApp(match);
         else await provider.closeApp(match);
-        await hub.broadcast();
+        await updatePhones();
         return sendJson(res, 200, { ok: true, pid: match.pid });
       }
 
