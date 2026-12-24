@@ -191,7 +191,9 @@ export async function createApp({
     return [...apps, ...folders, ...links];
   }
 
-  // Checks can overlap, so an older one never replaces the last known list of a newer one.
+  // The last list that worked, for when a check fails. Checks can overlap, because a tap
+  // must not wait for a slow one. The one that started last wins, although it may have looked
+  // at the PC first; the next check that works corrects the list.
   let lastRunning = [], startedChecks = 0, newestCheck = 0;
   async function runningApps() {
     const check = ++startedChecks;

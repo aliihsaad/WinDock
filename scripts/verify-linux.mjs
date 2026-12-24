@@ -1,6 +1,7 @@
 /** Linux provider: Hyprland windows, MPRIS media, theme icons, detached launch and capture. */
 import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -280,6 +281,10 @@ const capture = createLinuxCapture({
   spawn: (command, args, options) => {
     t.equal(options.shell, false, `${command} never runs through a shell`);
     const child = fakeChild(command, args);
+    if (command === "gpu-screen-recorder") { // It creates the file before it fails, well within startupMs.
+      writeFileSync(args.at(-1), "");
+      child.stderr.write("gsr info: starting\ngsr error: gsr_capture_kms_pre_capture: no drm found, capture will fail\n");
+    }
     if (command === "wf-recorder" && capture.missingWf) queueMicrotask(() => { child.emit("error", Object.assign(new Error("ENOENT"), { code: "ENOENT" })); child.emit("close", -2); });
     return child;
   },
@@ -313,15 +318,9 @@ t.equal(stopped.lastCapture.kind, "recording", "the recording is reported");
 t.ok(stopped.lastCapture.path.startsWith(join(tmp, "VIDEOS", "WinDock")), "recordings go to Videos/WinDock");
 
 capture.missingWf = true;
-const fallback = capture.start();
-for (let i = 0; i < 100 && children.at(-1).command !== "gpu-screen-recorder"; i += 1) {
-  await new Promise((resolve) => setTimeout(resolve, 5));
-}
+await t.rejects(() => capture.start(), "a recorder that reports a capture error has not started");
 const gsr = children.at(-1);
-await writeFile(gsr.args.at(-1), ""); // gpu-screen-recorder creates the file before failing
 t.equal(gsr.command, "gpu-screen-recorder", "a missing wf-recorder falls back to gpu-screen-recorder");
-gsr.stderr.write("gsr info: starting\ngsr error: gsr_capture_kms_pre_capture: no drm found, capture will fail\n");
-await t.rejects(() => fallback, "a recorder that reports a capture error has not started");
 t.equal(capture.status().phase, "error", "the failed start is visible");
 t.deepEqual(gsr.signals, ["SIGKILL"], "the broken recorder is terminated");
 t.equal((await readdir(join(tmp, "VIDEOS", "WinDock"))).length, 1, "a failed start leaves no empty video behind");
