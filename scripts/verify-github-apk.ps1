@@ -2,7 +2,7 @@ param(
     [string]$Apk = 'artifacts/WinDock-android-debug.apk',
     [string]$AndroidSdk = $env:ANDROID_HOME,
     [string]$ExpectedVersion = '',
-    [int]$ExpectedCode = 12
+    [int]$ExpectedCode = 13
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot

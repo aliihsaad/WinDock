@@ -1,33 +1,29 @@
-## WinDock 0.3.2
+## WinDock 0.3.3
 
-Glass controls, eight backgrounds, and your music at a glance.
+A reliability update: apps open when you tap them, and your dock stays put.
 
-- **Full glass:** drawers, sheets and menus gain a lit rim and reflection, with
-  refraction on supported Android and Chromium browsers. Performance mode keeps
-  simpler solid surfaces.
-- **Eight backgrounds:** Aurora, Midnight, Dusk, Ember, Lagoon, Silk, Obsidian and
-  Prism, selected from previews in Appearance with a smooth change between scenes.
-- **Quick controls:** the glass notch expands into live volume and brightness
-  sliders, playback controls and shortcuts. Delayed readings no longer overwrite
-  your adjustments.
-- **Now playing:** on Windows, song artwork appears in the music card and expanded
-  notch alongside the title and artist. Tap the notch for controls; paused tracks
-  remain visible. Players without artwork keep a music icon.
-- **Android Back:** dismisses an open glass menu before closing the sheet behind it.
-- **Website demo:** try the notch, cover art and playback controls with three
-  fictional, silent tracks from the Music shortcut.
+- **Apps come to the front:** tapping an app that is already running now brings it
+  forward in cases where Windows refused before.
+- **Closed apps reopen:** tapping an app you closed on the PC starts it again instead
+  of doing nothing.
+- **Antivirus alert:** WinDock no longer creates the temporary DLL that Bitdefender
+  reported as malware (#63). Checking for running apps is also faster.
+- **Laptop brightness:** a change that Windows accepts no longer shows an error (#52).
+- **Your dock is backed up:** if the dock file is damaged, WinDock restores the last
+  saved copy.
+- **Steadier connections:** two phones can save at the same moment, and a crash
+  during startup no longer blocks the next start.
 
-Update both the PC companion and Android app to get all improvements.
-The updated APK remembers all eight backgrounds; older apps can return to Aurora
-when saving one of the four new scenes. Your other layout settings are preserved.
+These fixes come from the PC companion, so update that first. The Android app is
+unchanged apart from its version number; updating it is optional.
 
 ### Upgrade
 
 1. Quit the Windows companion and run WinDockSetup.exe under the same Windows
    account, or update the Linux package. Keep your existing data; do not uninstall
    or clear it. Keep start-at-sign-in selected if you use it.
-2. Install WinDock-android-debug.apk over the existing Android app. Version 0.3.2
-   uses version code 12 and the existing GitHub signing certificate. The historical
+2. Install WinDock-android-debug.apk over the existing Android app. Version 0.3.3
+   uses version code 13 and the existing GitHub signing certificate. The historical
    filename is retained for compatibility with update checks.
    Public APKs older than 0.2.2 used a different signing key and require uninstalling
    that old Android app first. This resets phone-only settings; the PC dock is kept.
@@ -48,8 +44,10 @@ the same signing certificate. Google Play delivery is a separate future channel.
   signing properties. Verify the supplied SHA-256 checksums.
 - Linux packages support x86-64 Hyprland desktops; see the Linux instructions below.
 - Galaxy S4 automatic Performance mode detection remains tracked in #9; use
-  manual On when needed. The Omen brightness/error-report discrepancy in #52 is
-  not claimed fixed. Network-specific firewall permission can still be required.
+  manual On when needed. The brightness fix (#52) and the
+  antivirus fix (#63) still await confirmation from the people who reported them.
+  Windows can still refuse to bring an app forward, for example while a program
+  running as administrator is in front. Network-specific firewall permission can still be required.
 - Native Voice to PC was removed; voice typing through the Android keyboard
   remains available. No microphone or broad storage permission is required.
 - iOS source is not an installable iPhone release. No macOS host is included.

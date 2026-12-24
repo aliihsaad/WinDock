@@ -1,20 +1,19 @@
-# WinDock 0.3.2 — release overview
+# WinDock 0.3.3 — release overview
 
-Full glass, eight rendered backgrounds, live quick controls, Windows song artwork,
-and an expanded now-playing notch. The website demo includes three silent sample
-tracks with cover art and a Music shortcut.
+A reliability release: running apps come to the front, closed apps reopen, no
+temporary DLL for antivirus software to report, laptop brightness without false
+errors, a dock backup, and startup that recovers after a crash. See
+[the changelog](../CHANGELOG.md) and
+[PR #64](https://github.com/aliihsaad/WinDock/pull/64).
 
-The user confirmed artwork, the expanded notch and playback controls on their
-physical Android phone with the rebuilt Windows host on November 8, 2026.
-The JavaScript suite (41 groups), native artwork tests (24 assertions), media
-browser checks (21), panel/gesture regressions (74), and website music checks (29)
-passed before the version bump. Final package validation is recorded separately
-in [GITHUB_RELEASE_0.3.2.md](GITHUB_RELEASE_0.3.2.md).
+On December 24, 2026, the user confirmed on their physical Android phone that a
+running app comes to the front and that a closed app reopens, using a Windows test
+build of this branch. Issues #52 (laptop brightness) and #63 (Bitdefender) stay open
+until their reporters confirm the fixes.
 
-Version 0.3.2 uses Android version code 12 with the established GitHub signing
+Version 0.3.3 uses Android version code 13 with the established GitHub signing
 certificate. Windows, Android and Linux packages must carry the same release
 version. Existing unsigned Windows and GitHub Android signing policies continue.
 
-The versioned Windows, Android and Linux packages passed release CI. Publish the
-download feed, website demo and release page together after the final PR checks
-pass. No installable iPhone or macOS release is included.
+Publish the packages first, then the download feed and website together. No
+installable iPhone or macOS release is included.

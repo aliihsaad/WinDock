@@ -1,8 +1,8 @@
-## WinDock 0.3.2 for Linux
+## WinDock 0.3.3 for Linux
 
 Prebuilt packages for **x86-64 Hyprland desktops**. Node.js and the compiled
 input helper are bundled, so you do not need to install Node.js, npm or Rust.
-For 0.3.2 (Linux package 0.3.2-1), update the Android companion too
+For 0.3.3 (Linux package 0.3.3-1), use Android companion 0.3.0 or newer
 for secure QR pairing and Files & Media. Existing appearance settings are retained. The
 **Switch PC** picker discovers running hosts and lets you choose one while keeping
 other hosts running. Scan each computer's pairing code; PIN pairing remains for older clients. The touchpad also offers PC text clipboard
@@ -12,8 +12,9 @@ wl-copy and Ctrl+V. The dock Updates screen checks public releases without insta
 WinDock now keeps running in the background after you close its window, so the
 phone stays connected.
 
-This release adds the glass controls, eight backgrounds, a now-playing notch,
-and live volume and brightness sliders. Linux levels use `pactl` and
+This release reopens apps you closed on the PC, keeps a backup of your dock, and no
+longer stops starting after a crash. If Hyprland briefly does not answer, the dock
+keeps the last known list of running apps. Volume and brightness sliders use `pactl` and
 `brightnessctl` when available. Song artwork is currently supplied by the Windows
 host; Linux keeps the music icon alongside its track metadata.
 

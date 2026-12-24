@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Native iPhone companion source and simulator checks remain in development;
+  no installable iPhone release is included.
+
+## 0.3.3 — December 24, 2026
+
 - Tapping a running app now brings it to the front in cases where Windows refused
   before. Windows can still refuse, and the phone then shows an error.
 - Tapping an app that was closed on the PC opens it again. If it was restarted,
@@ -14,8 +19,10 @@
   readable, it restores the backup.
 - Two phones saving at the same moment no longer cause an error. The last save wins.
 - A crash during startup can no longer leave a lock behind that blocks the next start.
-- Native iPhone companion source and simulator checks remain in development;
-  no installable iPhone release is included.
+- If the PC briefly cannot tell which apps are running, the dock keeps the last known
+  list. Phones always end up with the newest one, also right after connecting.
+- Android version code 13 keeps the established GitHub signing identity. The Android
+  app itself is unchanged; the fixes come from the PC companion.
 
 ## 0.3.2 — November 8, 2026
 
