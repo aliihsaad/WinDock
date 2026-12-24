@@ -190,10 +190,12 @@ export async function createApp({
     return [...apps, ...folders, ...links];
   }
 
+  let lastRunning = [];
   async function dockState() {
     const [config, running] = await Promise.all([
       configStore.load(),
-      provider.listRunningApps().catch(() => []),
+      // A failed check does not mean that every app was closed, so keep the last known list.
+      provider.listRunningApps().then((apps) => (lastRunning = apps), () => lastRunning),
     ]);
     const runningIds = new Set(running.map((r) => r.id));
     return {
@@ -484,7 +486,7 @@ export async function createApp({
           || (focusing && id !== null && running.find((r) => r.id === id));
         if (!match) {
           // The phone acted on an old list, so send every phone the current one.
-          hub.broadcast().catch(() => {});
+          hub.broadcast();
           return sendJson(res, 404, { error: "process not running" });
         }
         if (focusing) await provider.focusApp(match);

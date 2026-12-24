@@ -121,6 +121,14 @@ t.equal(hypr.calls.filter((call) => call[1] === "eval").length, 1, "the config t
 
 const notHyprland = createLinuxProvider({ exec: async () => { throw new Error("hyprctl: not found"); }, appDirs: [], capture: {} });
 t.deepEqual(await notHyprland.listRunningApps(), [], "another compositor yields no windows instead of every process");
+let hyprlandAnswers = true;
+const flaky = createLinuxProvider({ appDirs: [], capture: {}, exec: async () => {
+  if (!hyprlandAnswers) throw new Error("hyprctl: timed out");
+  return { stdout: "[]" };
+} });
+t.deepEqual(await flaky.listRunningApps(), [], "Hyprland without windows has no running apps");
+hyprlandAnswers = false;
+await t.rejects(() => flaky.listRunningApps(), "a failed check on Hyprland is an error, not an empty list");
 
 // ---- MPRIS ----
 t.deepEqual(parseBusNames(JSON.stringify({ type: "as", data: [[":1.4", "org.mpris.MediaPlayer2.spotify", "org.mpris.MediaPlayer2", "org.mpris.MediaPlayer2.x;rm", "org.freedesktop.DBus"]] })),

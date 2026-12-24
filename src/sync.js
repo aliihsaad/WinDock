@@ -45,7 +45,17 @@ export function createSyncHub({ server, servers = [server], isAuthorized, getSta
   const wss = new WebSocketServer({ noServer: true });
   const alive = new WeakMap();
   const requests = new WeakMap();
-  let started = 0, newestSent = 0;
+
+  // Only one read of the state runs at a time, so a snapshot sent later was also read
+  // later. Requests that arrive during a read share the next one, which sees their change.
+  let lastRead = Promise.resolve(), nextRead = null;
+  function snapshot() {
+    if (!nextRead) {
+      nextRead = lastRead.then(() => { nextRead = null; return getState(); }).then(snapshotMessage);
+      lastRead = nextRead.catch(() => {});
+    }
+    return nextRead;
+  }
 
   for (const listener of servers) listener.on("upgrade", (req, socket, head) => {
     if (req.url?.split("?")[0] === "/input") return; // Separate bounded input channel.
@@ -63,7 +73,7 @@ export function createSyncHub({ server, servers = [server], isAuthorized, getSta
     ws.on("pong", () => alive.set(ws, true));
     ws.on("error", () => {});
     try {
-      ws.send(snapshotMessage(await getState()));
+      ws.send(await snapshot());
     } catch {
       /* a client that vanished mid-handshake needs no snapshot */
     }
@@ -93,11 +103,9 @@ export function createSyncHub({ server, servers = [server], isAuthorized, getSta
     },
     async broadcast() {
       if (wss.clients.size === 0) return 0;
-      const turn = ++started;
-      const payload = snapshotMessage(await getState());
-      // Updates can overlap. One that started earlier must not replace a newer one.
-      if (turn < newestSent) return 0;
-      newestSent = turn;
+      let payload;
+      // The action behind this update is already done, so a failed read must not fail it.
+      try { payload = await snapshot(); } catch { return 0; }
       let sent = 0;
       for (const ws of wss.clients) {
         if (ws.readyState !== ws.OPEN) continue;

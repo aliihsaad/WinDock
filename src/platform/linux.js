@@ -536,6 +536,7 @@ export function createLinuxProvider({
   }
 
   const iconLookup = icons ?? createIconLookup({ exec });
+  let onHyprland = false;
 
   return {
     id: "linux",
@@ -556,7 +557,9 @@ export function createLinuxProvider({
       let stdout;
       try {
         ({ stdout } = await exec("hyprctl", ["clients", "-j"]));
-      } catch {
+        onHyprland = true;
+      } catch (error) {
+        if (onHyprland) throw error; // A failed check, not a desktop without windows.
         return []; // not Hyprland: no window list rather than a process dump
       }
       const apps = await installed().catch(() => []);

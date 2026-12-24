@@ -7,7 +7,8 @@ import { createChecker } from "./lib/assert.mjs";
 import { createApp } from "../server.js";
 import { createWindowsProvider } from "../src/platform/windows.js";
 import { createConfigStore } from "../src/config.js";
-import { originAllowed, snapshotMessage } from "../src/sync.js";
+import { createServer } from "node:http";
+import { createSyncHub, originAllowed, snapshotMessage } from "../src/sync.js";
 
 const t = createChecker("sync");
 const PIN = "888888";
@@ -33,16 +34,10 @@ t.ok(Array.isArray(snap.tiles), "a snapshot carries tiles");
 let RUNNING = JSON.stringify([
   { Id: 4812, ProcessName: "firefox", MainWindowTitle: "FF", Handle: 12, Path: "C:\\Apps\\firefox.exe" },
 ]);
-let slowRead = null; // Holds back the next read of the running apps.
 const provider = createWindowsProvider({
   helperPath: "H.exe",
   exec: async (file, args) => {
-    if (file === "H.exe" && args[0] === "running") {
-      const seen = RUNNING;
-      await slowRead;
-      return { stdout: seen };
-    }
-    if (file === "H.exe") return { stdout: "" };
+    if (file === "H.exe") return { stdout: args[0] === "running" ? RUNNING : "" };
     const script = args[args.length - 1];
     if (script.includes("WScript.Shell")) return { stdout: "[]" };
     return { stdout: "{}" };
@@ -140,7 +135,6 @@ t.equal(latest.tiles[0].verb, "mute-toggle", "the broadcast snapshot carries the
 
 // The app was closed on the PC, so a phone acting on its old list is told, and
 // every phone gets the current one.
-const REOPENED = RUNNING;
 RUNNING = "[]";
 const framesBeforeStale = frames.length;
 const stale = await fetch(`${base}/api/apps/focus`, {
@@ -153,18 +147,6 @@ await new Promise((r) => setTimeout(r, 250));
 t.equal(frames.length, framesBeforeStale + 1, "a phone with an outdated list triggers one fresh snapshot");
 t.equal(frames.at(-1).running.length, 0, "the fresh snapshot no longer lists the closed app");
 
-// Two updates overlap, and the one that started first finishes last.
-let finishOlder;
-slowRead = new Promise((resolve) => { finishOlder = resolve; });
-const older = app.hub.broadcast();
-await new Promise((r) => setTimeout(r, 50));
-slowRead = null;
-RUNNING = REOPENED;
-await app.hub.broadcast();
-finishOlder();
-await older;
-await new Promise((r) => setTimeout(r, 100));
-t.equal(frames.at(-1).running.length, 1, "an older snapshot never replaces a newer one on the phone");
 
 live.close();
 await new Promise((r) => setTimeout(r, 100));
@@ -173,5 +155,101 @@ await app.hub.close();
 app.server.closeAllConnections?.();
 await new Promise((r) => app.server.close(r));
 await rm(dir, { recursive: true, force: true });
+
+// ---- overlapping updates: every phone must end up with the current state ----
+// Reading the state takes time, and it can look at the PC early or late in that time.
+let current = 0, gate = null, looksLate = false, reads = 0, active = 0, overlapped = false, unreadable = false;
+const pause = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+const raceServer = createServer();
+const hub = createSyncHub({ server: raceServer, isAuthorized: () => true, getState: async () => {
+  reads += 1;
+  if (active) overlapped = true;
+  active += 1;
+  try {
+    const early = current;
+    await gate;
+    if (unreadable) throw new Error("state cannot be read");
+    return { value: looksLate ? current : early };
+  } finally { active -= 1; }
+} });
+await new Promise((r) => raceServer.listen(0, "127.0.0.1", r));
+async function phone() {
+  const ws = new WebSocket(`ws://127.0.0.1:${raceServer.address().port}`), seen = [];
+  ws.on("message", (d) => seen.push(JSON.parse(String(d)).value));
+  await new Promise((resolve, reject) => { ws.on("open", resolve); ws.on("error", reject); });
+  return { ws, seen };
+}
+/** Hold back the reads that start now; later ones run freely. */
+function hold() {
+  let release;
+  gate = new Promise((r) => { release = r; });
+  return { laterReadsRunFreely() { gate = null; }, release };
+}
+const first = await phone();
+await pause();
+
+let held = hold();
+const slow = hub.broadcast();
+await pause();
+held.laterReadsRunFreely();
+current = 1;
+const quick = hub.broadcast();
+await pause();
+held.release();
+await Promise.all([slow, quick]);
+await pause();
+t.equal(first.seen.at(-1), 1, "an older snapshot never replaces a newer one on the phone");
+
+// The held read looks at the PC last, so it carries the newest state although it started first.
+looksLate = true;
+held = hold();
+const lateLook = hub.broadcast();
+await pause();
+held.laterReadsRunFreely();
+current = 2;
+const between = hub.broadcast();
+await pause();
+current = 3;
+held.release();
+await Promise.all([lateLook, between]);
+await pause();
+t.equal(first.seen.at(-1), 3, "a snapshot that was read last is not thrown away");
+looksLate = false;
+
+// A phone connects while something changes on the PC.
+held = hold();
+const second = await phone();
+await pause();
+held.laterReadsRunFreely();
+current = 4;
+const change = hub.broadcast();
+await pause();
+held.release();
+await change;
+await pause();
+t.equal(second.seen.at(-1), 4, "the first snapshot of a new connection never replaces a newer one");
+t.equal(first.seen.at(-1), 4, "phones that were already connected get the change too");
+t.ok(!overlapped, "the state is read by one update at a time");
+
+held = hold();
+const busy = hub.broadcast();
+await pause();
+const before = reads;
+held.laterReadsRunFreely();
+const waiting = Array.from({ length: 5 }, () => hub.broadcast());
+held.release();
+await Promise.all([busy, ...waiting]);
+t.equal(reads - before, 1, "updates that wait share one fresh read");
+
+unreadable = true;
+t.equal(await hub.broadcast().catch(() => "failed"), 0, "a failed read never turns a finished action into an error");
+unreadable = false;
+current = 5;
+await hub.broadcast();
+await pause();
+t.equal(first.seen.at(-1), 5, "updates continue after a failed read");
+first.ws.close(); second.ws.close();
+await hub.close();
+await new Promise((r) => raceServer.close(r));
 
 t.done("sync verification passed");

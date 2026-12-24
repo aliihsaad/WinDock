@@ -27,7 +27,10 @@ const provider = createWindowsProvider({
   helperPath: "H.exe",
   exec: async (file, args) => {
     if (file === "H.exe") {
-      if (args[0] === "running") return { stdout: RUNNING };
+      if (args[0] === "running") {
+        if (RUNNING === null) throw new Error("the helper did not answer");
+        return { stdout: RUNNING };
+      }
       helperCalls.push(args);
       if (args[0] === "control" && args[1] === "brightness-set") throw new Error("unsupported monitor; private native diagnostics");
       if (args[0] === "nowplaying") return { stdout: '{"title":"Track","artist":"Band","playing":true,"artwork":"data:image/jpeg;base64,/9j/2Q=="}' };
@@ -210,6 +213,13 @@ RUNNING = "[]"; // Closed on the PC; this phone has not heard about it yet.
 t.equal(await openApp(firefox.id, firefox, phoneApi), "opened", "tapping an app that was closed on the PC opens it again");
 t.deepEqual(helperCalls.at(-1), ["launch", "C:\\Apps\\firefox.exe"], "the closed app is launched with its own target");
 t.equal(await openApp(firefox.id, undefined, phoneApi), "opened", "tapping an app that is not running opens it");
+RUNNING = stillRunning;
+// The check itself fails. That says nothing about whether the app is running.
+RUNNING = null;
+const beforeFailedCheck = helperCalls.length;
+t.equal((await call("/api/state")).json.running.length, 1, "a failed check keeps the last known running apps");
+await t.rejects(() => openApp(firefox.id, firefox, phoneApi), "a failed check is reported, not mistaken for a closed app");
+t.equal(helperCalls.length, beforeFailedCheck, "a failed check never opens a second copy");
 RUNNING = stillRunning;
 const refused = async (path, options) => {
   if (path === "/api/apps/focus") throw Object.assign(new Error("Windows refused"), { status: 500 });
