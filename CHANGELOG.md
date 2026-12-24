@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Security: update the `ws` connection library to 8.23.4, which fixes five known
+  denial-of-service flaws.
 - Native iPhone companion source and simulator checks remain in development;
   no installable iPhone release is included.
 
