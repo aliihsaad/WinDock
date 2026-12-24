@@ -9,6 +9,7 @@ import { createWindowsProvider } from "../src/platform/windows.js";
 import { createConfigStore } from "../src/config.js";
 import { createLockout } from "../src/auth.js";
 import { hostIdentity } from "../src/host-identity.js";
+import { openApp } from "../public/launcher.js";
 
 const t = createChecker("api");
 const PIN = "432187";
@@ -17,7 +18,8 @@ const INSTALLED = JSON.stringify([
   { name: "Firefox", target: "C:\\Apps\\firefox.exe", args: "", icon: "", source: "startmenu" },
   { name: "Notepad", target: "C:\\Windows\\notepad.exe", args: "", icon: "", source: "startmenu" },
 ]);
-const RUNNING = JSON.stringify([
+let heldCheck = null; // Holds back the answer of a check that already looked at the PC.
+let RUNNING = JSON.stringify([
   { Id: 4812, ProcessName: "firefox", MainWindowTitle: "FF", Handle: 12, Path: "C:\\Apps\\firefox.exe" },
 ]);
 
@@ -26,6 +28,12 @@ const provider = createWindowsProvider({
   helperPath: "H.exe",
   exec: async (file, args) => {
     if (file === "H.exe") {
+      if (args[0] === "running") {
+        if (RUNNING === null) throw new Error("the helper did not answer");
+        const seen = RUNNING;
+        await heldCheck;
+        return { stdout: seen };
+      }
       helperCalls.push(args);
       if (args[0] === "control" && args[1] === "brightness-set") throw new Error("unsupported monitor; private native diagnostics");
       if (args[0] === "nowplaying") return { stdout: '{"title":"Track","artist":"Band","playing":true,"artwork":"data:image/jpeg;base64,/9j/2Q=="}' };
@@ -34,7 +42,6 @@ const provider = createWindowsProvider({
       return { stdout: "" };
     }
     const script = args[args.length - 1];
-    if (script.includes("MainWindowHandle")) return { stdout: RUNNING };
     if (script.includes("WScript.Shell")) return { stdout: INSTALLED };
     return { stdout: '{"cpu":10,"memTotal":100,"memFree":40,"battery":null,"charging":null}' };
   },
@@ -185,6 +192,66 @@ t.equal((await call("/api/apps/focus", { method: "POST", body: { pid: -1 } })).s
   "a negative pid is rejected");
 t.equal((await call("/api/apps/focus", { method: "POST", body: { pid: "4812; id" } })).status, 400,
   "a non-numeric pid is rejected");
+
+// ---- tapping a tile when the phone's list of running apps is out of date ----
+// The client's own request helper reports failures as errors carrying the status.
+const phoneApi = async (path, { method, body }) => {
+  const res = await call(path, { method, body: JSON.parse(body) });
+  if (res.status !== 200) throw Object.assign(new Error(res.json.error), { status: res.status });
+  return res.json;
+};
+const firefox = { id: "c:/apps/firefox.exe", pid: 4812 };
+t.equal(await openApp(firefox.id, firefox, phoneApi), "focused", "tapping an app that is still running brings it forward");
+t.deepEqual(helperCalls.at(-1), ["focus", "4812"], "a running app is focused, not started twice");
+// The app was restarted on the PC: same app, new pid. The phone still sends the old one.
+const restarted = { ...firefox, pid: 1111 };
+t.equal(await openApp(firefox.id, restarted, phoneApi), "focused", "tapping an app that was restarted on the PC brings it forward");
+t.deepEqual(helperCalls.at(-1), ["focus", "4812"], "the restarted app is focused by its current pid, not opened a second time");
+const beforeClose = helperCalls.filter((c) => c[0] === "close").length;
+t.equal((await call("/api/apps/close", { method: "POST", body: { pid: 1111, id: firefox.id } })).status, 404,
+  "close never picks another process than the one the phone asked for");
+t.equal(helperCalls.filter((c) => c[0] === "close").length, beforeClose, "nothing is closed for an outdated pid");
+const stillRunning = RUNNING;
+RUNNING = "[]"; // Closed on the PC; this phone has not heard about it yet.
+t.equal(await openApp(firefox.id, firefox, phoneApi), "opened", "tapping an app that was closed on the PC opens it again");
+t.deepEqual(helperCalls.at(-1), ["launch", "C:\\Apps\\firefox.exe"], "the closed app is launched with its own target");
+t.equal(await openApp(firefox.id, undefined, phoneApi), "opened", "tapping an app that is not running opens it");
+RUNNING = stillRunning;
+// The check itself fails. That says nothing about whether the app is running.
+await call("/api/state"); // The last check that worked saw the app running.
+RUNNING = null;
+const beforeFailedCheck = helperCalls.length;
+t.equal((await call("/api/state")).json.running.length, 1, "a failed check keeps the last known running apps");
+await t.rejects(() => openApp(firefox.id, firefox, phoneApi), "a failed check is reported, not mistaken for a closed app");
+t.equal(helperCalls.length, beforeFailedCheck, "a failed check never opens a second copy");
+
+// Two checks overlap. The older one answers last and must not become the last known list.
+let releaseCheck;
+RUNNING = stillRunning;
+heldCheck = new Promise((r) => { releaseCheck = r; });
+const olderCheck = call("/api/state");
+await new Promise((r) => setTimeout(r, 60));
+heldCheck = null;
+RUNNING = "[]";
+await call("/api/state");
+releaseCheck();
+await olderCheck;
+RUNNING = null;
+t.deepEqual((await call("/api/state")).json.running, [], "an older check never replaces the last known list");
+
+// A tap that finds the app counts as a check too.
+RUNNING = JSON.stringify([{ ...JSON.parse(stillRunning)[0], Id: 5150 }]);
+t.equal((await call("/api/apps/focus", { method: "POST", body: { pid: firefox.pid, id: firefox.id } })).json.pid, 5150, "a restarted app is focused");
+RUNNING = null;
+t.equal((await call("/api/state")).json.running[0]?.pid, 5150, "the list found by a tap is remembered");
+RUNNING = stillRunning;
+const refused = async (path, options) => {
+  if (path === "/api/apps/focus") throw Object.assign(new Error("Windows refused"), { status: 500 });
+  return phoneApi(path, options);
+};
+const beforeRefusal = helperCalls.length;
+await t.rejects(() => openApp(firefox.id, firefox, refused), "any other focus failure is reported");
+t.equal(helperCalls.length, beforeRefusal, "a failed focus never starts a second copy of a running app");
 
 const control = await call("/api/control", { method: "POST", body: { verb: "volume-set", value: 30 } });
 t.equal(control.status, 200, "POST /api/control succeeds for a valid verb");

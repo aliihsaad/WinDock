@@ -9,7 +9,7 @@
  *    worse, replay a control action from cache. Neither is acceptable.
  */
 
-const VERSION = "windock-v37-media-artwork";
+const VERSION = "windock-v38-reopen-closed-apps";
 const SHELL = [
   "/",
   "/index.html",

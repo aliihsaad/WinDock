@@ -45,8 +45,8 @@ under the MIT license, the listing credits Ali Saad and links to the
 
 | Platform | Availability |
 | --- | --- |
-| Windows 10 / 11, x64 | [Download the installer](https://github.com/aliihsaad/WinDock/releases/download/v0.3.2/WinDockSetup.exe) |
-| Android 7.0+ | [Download the APK](https://github.com/aliihsaad/WinDock/releases/download/v0.3.2/WinDock-android-debug.apk) |
+| Windows 10 / 11, x64 | [Download the installer](https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/WinDockSetup.exe) |
+| Android 7.0+ | [Download the APK](https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/WinDock-android-debug.apk) |
 | Linux (Hyprland), x86-64 | [Arch/Omarchy and Debian/Ubuntu installer preview](#linux-preview) |
 | iOS | Coming soon — [native companion development & GitHub builds](ios/README.md); no installable public release yet. |
 
@@ -63,7 +63,7 @@ under the MIT license, the listing credits Ali Saad and links to the
 The Windows installer is currently unsigned and the Android APK is debug-signed.
 Windows may show a publisher warning. An APK signed with a different key can
 require uninstalling an earlier Android build before installing the new one.
-See the [release notes and checksums](https://github.com/aliihsaad/WinDock/releases/tag/v0.3.2).
+See the [release notes and checksums](https://github.com/aliihsaad/WinDock/releases/tag/v0.3.3).
 
 The Android **Switch PC** picker discovers running WinDock
 hosts and keeps up to eight recently reached addresses. It is available on the
@@ -134,7 +134,7 @@ to it, with the touchpad, phone keyboard and signatures.
 ### Install a package (no build tools needed)
 
 Download the package for your **x86-64** machine from the
-[current release](https://github.com/aliihsaad/WinDock/releases/tag/v0.3.2).
+[current release](https://github.com/aliihsaad/WinDock/releases/tag/v0.3.3).
 The Node.js runtime and compiled input helper are included. Your package
 manager installs the desktop dependencies and configures touchpad permissions.
 
@@ -234,7 +234,8 @@ feature works.
   drag to an edge to move between pages, and swipe left or right to navigate.
 - **Set the mood.** Choose one of eight backgrounds, from an aurora to reeded glass,
   and a glass style. The landscape interface
-  opens to large icons; swipe up for Apps, Controls, Capture, and Appearance.
+  opens to large icons; swipe up for Apps and Appearance, or down for Controls
+  and Capture.
 - **Control the essentials.** Adjust volume and supported display brightness,
   control media playback, or use Windows power actions.
 - **Capture your main monitor.** Save full-resolution PNG screenshots to
@@ -248,7 +249,7 @@ capture folders and offers optional startup with Windows during installation.
 
 ## Touchpad, keyboard and signatures
 
-Swipe up and choose **Touch & sign**. The touchpad moves the PC cursor with one
+Swipe down and choose **Touch & sign**. The touchpad moves the PC cursor with one
 finger, taps for left-click, and uses two fingers for scrolling or right-click.
 The dark, edge-to-edge surface shows a soft glow under each finger. Back and
 Signature sit at the bottom left, click/drag controls in the middle, and Speed
@@ -311,12 +312,12 @@ for connection steps and firewall requirements.
 
 ## Current release
 
-[0.3.2](https://github.com/aliihsaad/WinDock/releases/tag/v0.3.2) adds full glass
-styling, eight rendered backgrounds, live volume and brightness sliders, and an
-expanded music notch with Windows song artwork. The website demo includes silent
-sample tracks and playback controls. Update both the PC host and Android
-companion. Android version code 12 preserves the existing signing certificate
-for in-place upgrades.
+[0.3.3](https://github.com/aliihsaad/WinDock/releases/tag/v0.3.3) is a reliability
+update. Running apps come to the front, closed apps reopen, and the dock keeps a
+backup. It also stops creating the temporary DLL that Bitdefender reported. Update
+the PC host to get the fixes; the Android companion is unchanged apart from its
+version number. Android version code 13 keeps the existing signing certificate for
+in-place upgrades.
 See the [version history](CHANGELOG.md) for changes and upgrade notes.
 
 The Windows installer, Android APK and Linux packages are built from this source.

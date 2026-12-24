@@ -1,6 +1,7 @@
 /** Linux provider: Hyprland windows, MPRIS media, theme icons, detached launch and capture. */
 import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -103,7 +104,7 @@ await hypr.provider.focusApp({ pid: 2770788, address: "0x5cc35e79cd00" });
 t.deepEqual(hypr.calls, [["hyprctl", "eval", hyprWindowLua("focus", "0x5cc35e79cd00")]], "focus is one guarded Lua call");
 hypr = hyprFake({ evalReply: "error: [string]:1: windock: window not found" });
 const gone = await hypr.provider.closeApp({ pid: 2770788, address: "0x5cc35e79cd00" }).catch((error) => error);
-t.equal(gone.status, 404, "a window that closed since the last refresh is reported, not substituted");
+t.equal(gone.status, 409, "a window that closed since the last refresh is reported, not substituted");
 t.equal(hypr.calls.length, 1, "nothing is dispatched after the guard fails");
 await t.rejects(() => hypr.provider.closeApp({ pid: 1, address: "0x1 & 0x2" }), "close requires a valid address");
 await t.rejects(() => hypr.provider.focusApp({ pid: 1 }), "focus requires an address");
@@ -115,12 +116,22 @@ t.deepEqual(hypr.calls.slice(1), [
   ["hyprctl", "dispatch", "focuswindow", "address:0x5cc35e79cd00"],
 ], "hyprlang configs re-check the window, then dispatch by address");
 const legacyGone = await hypr.provider.closeApp({ pid: 1, address: "0x999999" }).catch((error) => error);
-t.equal(legacyGone.status, 404, "hyprlang close of a vanished window is refused");
+t.equal(legacyGone.status, 409, "hyprlang close of a vanished window is refused");
+const goneWhileFocusing = await hypr.provider.focusApp({ pid: 1, address: "0x999999" }).catch((error) => error);
+t.equal(goneWhileFocusing.status, 409, "only a 404 lets the phone open the app again, and another window may still be open");
 t.ok(!hypr.calls.some((call) => call.includes("closewindow")), "no closewindow is sent for a vanished window");
 t.equal(hypr.calls.filter((call) => call[1] === "eval").length, 1, "the config type is detected once");
 
 const notHyprland = createLinuxProvider({ exec: async () => { throw new Error("hyprctl: not found"); }, appDirs: [], capture: {} });
 t.deepEqual(await notHyprland.listRunningApps(), [], "another compositor yields no windows instead of every process");
+let hyprlandAnswers = true;
+const flaky = createLinuxProvider({ appDirs: [], capture: {}, exec: async () => {
+  if (!hyprlandAnswers) throw new Error("hyprctl: timed out");
+  return { stdout: "[]" };
+} });
+t.deepEqual(await flaky.listRunningApps(), [], "Hyprland without windows has no running apps");
+hyprlandAnswers = false;
+await t.rejects(() => flaky.listRunningApps(), "a failed check on Hyprland is an error, not an empty list");
 
 // ---- MPRIS ----
 t.deepEqual(parseBusNames(JSON.stringify({ type: "as", data: [[":1.4", "org.mpris.MediaPlayer2.spotify", "org.mpris.MediaPlayer2", "org.mpris.MediaPlayer2.x;rm", "org.freedesktop.DBus"]] })),
@@ -272,6 +283,10 @@ const capture = createLinuxCapture({
   spawn: (command, args, options) => {
     t.equal(options.shell, false, `${command} never runs through a shell`);
     const child = fakeChild(command, args);
+    if (command === "gpu-screen-recorder") { // It creates the file before it fails, well within startupMs.
+      writeFileSync(args.at(-1), "");
+      child.stderr.write("gsr info: starting\ngsr error: gsr_capture_kms_pre_capture: no drm found, capture will fail\n");
+    }
     if (command === "wf-recorder" && capture.missingWf) queueMicrotask(() => { child.emit("error", Object.assign(new Error("ENOENT"), { code: "ENOENT" })); child.emit("close", -2); });
     return child;
   },
@@ -305,15 +320,9 @@ t.equal(stopped.lastCapture.kind, "recording", "the recording is reported");
 t.ok(stopped.lastCapture.path.startsWith(join(tmp, "VIDEOS", "WinDock")), "recordings go to Videos/WinDock");
 
 capture.missingWf = true;
-const fallback = capture.start();
-for (let i = 0; i < 100 && children.at(-1).command !== "gpu-screen-recorder"; i += 1) {
-  await new Promise((resolve) => setTimeout(resolve, 5));
-}
+await t.rejects(() => capture.start(), "a recorder that reports a capture error has not started");
 const gsr = children.at(-1);
-await writeFile(gsr.args.at(-1), ""); // gpu-screen-recorder creates the file before failing
 t.equal(gsr.command, "gpu-screen-recorder", "a missing wf-recorder falls back to gpu-screen-recorder");
-gsr.stderr.write("gsr info: starting\ngsr error: gsr_capture_kms_pre_capture: no drm found, capture will fail\n");
-await t.rejects(() => fallback, "a recorder that reports a capture error has not started");
 t.equal(capture.status().phase, "error", "the failed start is visible");
 t.deepEqual(gsr.signals, ["SIGKILL"], "the broken recorder is terminated");
 t.equal((await readdir(join(tmp, "VIDEOS", "WinDock"))).length, 1, "a failed start leaves no empty video behind");

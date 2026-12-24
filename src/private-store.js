@@ -1,6 +1,6 @@
 /** User-only state. Never store these files beside distributable binaries. */
 import { mkdir, lstat, chmod } from "node:fs/promises";
-import { writeFileSync, renameSync, unlinkSync, lstatSync, openSync, fsyncSync, closeSync } from "node:fs";
+import { writeFileSync, renameSync, linkSync, unlinkSync, lstatSync, openSync, fsyncSync, closeSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
@@ -22,13 +22,24 @@ export async function privateDirectory(path) {
   return path;
 }
 
-export function writePrivateJson(path, value) {
-  try { if (lstatSync(path).isSymbolicLink()) throw new Error("Private state file must not be a link."); }
-  catch (error) { if (error.code !== "ENOENT") throw error; }
+// Write the complete file under a temporary name first, so nobody ever reads half of it.
+function publish(path, value, place) {
   const temp = `${path}.${randomUUID()}.tmp`;
   try {
     const fd = openSync(temp, "wx", 0o600);
     try { writeFileSync(fd, JSON.stringify(value) + "\n"); fsyncSync(fd); } finally { closeSync(fd); }
-    renameSync(temp, path);
+    place(temp, path);
   } finally { try { unlinkSync(temp); } catch (error) { if (error.code !== "ENOENT") throw error; } }
+}
+
+export function writePrivateJson(path, value) {
+  try { if (lstatSync(path).isSymbolicLink()) throw new Error("Private state file must not be a link."); }
+  catch (error) { if (error.code !== "ENOENT") throw error; }
+  publish(path, value, renameSync);
+}
+
+/** Save only if the file does not exist yet. An existing file is never replaced. */
+export function createPrivateJson(path, value) {
+  try { publish(path, value, linkSync); }
+  catch (error) { if (error.code !== "EEXIST") throw error; }
 }

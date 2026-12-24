@@ -204,7 +204,6 @@ const provider = createWindowsProvider({
   exec: async (file, args) => {
     if (file === "H.exe") return { stdout: "" };
     const script = args[args.length - 1];
-    if (script.includes("MainWindowHandle")) return { stdout: "[]" };
     if (script.includes("WScript.Shell")) return { stdout: "[]" };
     return { stdout: "{}" };
   },

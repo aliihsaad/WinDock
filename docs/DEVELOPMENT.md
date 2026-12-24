@@ -307,7 +307,7 @@ for the known focus-smoke failure and other hardware acceptance evidence.
 | GET | `/api/apps/icon` | App icon by validated ID |
 | GET / PUT | `/api/tiles` | Read or replace pinned tiles |
 | POST | `/api/apps/launch` | Launch an app by ID |
-| POST | `/api/apps/focus` | Focus a running PID |
+| POST | `/api/apps/focus` | Focus a running PID. With an app `id`, an outdated PID falls back to that app; send only the PID for a strict match |
 | POST | `/api/apps/close` | Ask a running PID to close |
 | POST | `/api/control` | Run an allowed control verb |
 | GET | `/api/nowplaying` | Current media session |

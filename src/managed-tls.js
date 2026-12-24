@@ -1,10 +1,10 @@
 /** Per-installation CA. A stable TLS name separates authenticated identity from IP routing. */
 import "reflect-metadata";
 import { webcrypto, X509Certificate, createPrivateKey, createPublicKey, createHash, randomBytes } from "node:crypto";
-import { readFile, mkdir, rmdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as x509 from "@peculiar/x509";
-import { privateDirectory, writePrivateJson } from "./private-store.js";
+import { privateDirectory, writePrivateJson, createPrivateJson } from "./private-store.js";
 
 const DAY = 86400000;
 const ALG = { name: "ECDSA", namedCurve: "P-256" };
@@ -54,29 +54,25 @@ export async function managedTls(configPath, hostId, { now = Date.now } = {}) {
   if (!configPath || !/^[0-9a-f-]{36}$/.test(hostId)) throw new Error("Managed HTTPS requires a persistent configuration and host identity.");
   const directory = await privateDirectory(`${configPath}.secure`);
   const file = join(directory, "identity.json"), markerFile = `${configPath}.secure-identity`;
-  const lock = join(directory, "identity.lock");
-  try { await mkdir(lock); }
-  catch (error) { if (error.code === "EEXIST") throw new Error("WinDock identity is in use or setup was interrupted. Close other hosts and check the identity directory before retrying."); throw error; }
-  let record;
-  try {
-    let marker;
-    try { marker = JSON.parse(await readFile(markerFile, "utf8")); } catch (error) { if (error.code !== "ENOENT") throw new Error("WinDock identity record is unreadable. Restore it; do not replace it automatically."); }
-    try { record = JSON.parse(await readFile(file, "utf8")); }
-    catch (error) {
-      if (error.code !== "ENOENT" || marker) throw new Error("WinDock identity is missing or unreadable. Restore the existing identity before reconnecting.");
-      record = await newAuthority(hostId, now());
-      record = await renewLeaf(record, now());
-      writePrivateJson(file, record);
-    }
-    if (record.version !== 1 || record.hostId !== hostId || !keyMatches(record.ca, record.caKey) || !keyMatches(record.cert, record.key))
-      throw new Error("WinDock identity does not match its saved keys. Restore the matching identity.");
-    const ca = new X509Certificate(record.ca), leaf = new X509Certificate(record.cert);
-    if (!ca.ca || !ca.verify(ca.publicKey) || !leaf.verify(ca.publicKey) || !leaf.checkHost(tlsName(hostId)))
-      throw new Error("WinDock certificate identity is invalid. Restore its identity backup.");
-    const pin = certificatePin(record.ca);
-    if (marker && (marker.pin !== pin || marker.hostId !== hostId)) throw new Error("WinDock's established identity changed. Explicit recovery is required.");
-    if (!marker) writePrivateJson(markerFile, { version: 1, hostId, pin });
-  } finally { await rmdir(lock); }
+  const readRecord = async () => JSON.parse(await readFile(file, "utf8"));
+  let marker, record;
+  try { marker = JSON.parse(await readFile(markerFile, "utf8")); } catch (error) { if (error.code !== "ENOENT") throw new Error("WinDock identity record is unreadable. Restore it; do not replace it automatically."); }
+  try { record = await readRecord(); }
+  catch (error) {
+    if (error.code !== "ENOENT" || marker) throw new Error("WinDock identity is missing or unreadable. Restore the existing identity before reconnecting.");
+    // First start. If two copies start at once, the first saved identity counts for both.
+    // There is no lock, so a crash here leaves nothing behind that could block the next start.
+    createPrivateJson(file, await renewLeaf(await newAuthority(hostId, now()), now()));
+    record = await readRecord();
+  }
+  if (record.version !== 1 || record.hostId !== hostId || !keyMatches(record.ca, record.caKey) || !keyMatches(record.cert, record.key))
+    throw new Error("WinDock identity does not match its saved keys. Restore the matching identity.");
+  const ca = new X509Certificate(record.ca), leaf = new X509Certificate(record.cert);
+  if (!ca.ca || !ca.verify(ca.publicKey) || !leaf.verify(ca.publicKey) || !leaf.checkHost(tlsName(hostId)))
+    throw new Error("WinDock certificate identity is invalid. Restore its identity backup.");
+  const pin = certificatePin(record.ca);
+  if (marker && (marker.pin !== pin || marker.hostId !== hostId)) throw new Error("WinDock's established identity changed. Explicit recovery is required.");
+  if (!marker) createPrivateJson(markerFile, { version: 1, hostId, pin });
   let refreshing = null;
   const manager = {
     directory, hostId, name: tlsName(hostId),

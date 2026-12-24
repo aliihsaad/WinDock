@@ -11,6 +11,7 @@ import { createServer as createHttpsServer } from "node:https";
 import { hostname } from "node:os";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { createProvider } from "./src/platform/index.js";
 import { validateControl, isDestructiveVerb, CONTROL_VERBS } from "./src/platform/contract.js";
 import { createConfigStore } from "./src/config.js";
@@ -190,11 +191,26 @@ export async function createApp({
     return [...apps, ...folders, ...links];
   }
 
+  // The last list that worked, for when a check fails. Checks can overlap, because a tap
+  // must not wait for a slow one. The one that started last wins, although it may have looked
+  // at the PC first; the next check that works corrects the list.
+  let lastRunning = [], startedChecks = 0, newestCheck = 0;
+  async function runningApps() {
+    const check = ++startedChecks;
+    const apps = await provider.listRunningApps();
+    if (check > newestCheck) { newestCheck = check; lastRunning = apps; }
+    return apps;
+  }
+
+  // Phones normally get a change before its answer. A slow check must not turn the
+  // finished action into a timeout on the phone, so the wait is limited.
+  const updatePhones = () => Promise.race([hub.broadcast(), delay(2000, null, { ref: false })]);
+
   async function dockState() {
-    const [config, running] = await Promise.all([
-      configStore.load(),
-      provider.listRunningApps().catch(() => []),
-    ]);
+    // A failed check does not mean that every app was closed, so keep the last known list.
+    const running = await runningApps().catch(() => lastRunning);
+    // The dock comes last: a layout saved during a slow check must not be sent in its old form.
+    const config = await configStore.load();
     const runningIds = new Set(running.map((r) => r.id));
     return {
       platform: provider.id,
@@ -453,7 +469,7 @@ export async function createApp({
       if (path === "/api/tiles" && req.method === "PUT") {
         const body = await readJsonBody(req);
         const saved = await configStore.save({ tiles: body.tiles });
-        await hub.broadcast();
+        await updatePhones();
         return sendJson(res, 200, saved);
       }
 
@@ -465,7 +481,7 @@ export async function createApp({
         if (app.source === "link") await provider.openLink(app);
         else if (app.source === "folder") await provider.openFolder(app);
         else await provider.launchApp(app);
-        await hub.broadcast();
+        await updatePhones();
         return sendJson(res, 200, { ok: true, id: app.id });
       }
 
@@ -475,15 +491,22 @@ export async function createApp({
         if (!Number.isInteger(pid) || pid <= 0) {
           return sendJson(res, 400, { error: "pid must be a positive integer" });
         }
-        const running = await provider.listRunningApps();
+        const running = await runningApps();
         // Browser web apps share the browser's pid, so the app id picks the window.
         const id = typeof body.id === "string" ? body.id : null;
-        const match = running.find((r) => r.pid === pid && (id === null || r.id === id));
-        if (!match) return sendJson(res, 404, { error: "process not running" });
-        if (path.endsWith("focus")) await provider.focusApp(match);
+        const focusing = path.endsWith("focus");
+        // An app restarted on the PC has a new pid. Focus finds it by its id; close never picks another process.
+        const match = running.find((r) => r.pid === pid && (id === null || r.id === id))
+          || (focusing && id !== null && running.find((r) => r.id === id));
+        if (!match) {
+          // The phone acted on an old list, so send every phone the current one.
+          hub.broadcast();
+          return sendJson(res, 404, { error: "process not running" });
+        }
+        if (focusing) await provider.focusApp(match);
         else await provider.closeApp(match);
-        await hub.broadcast();
-        return sendJson(res, 200, { ok: true, pid });
+        await updatePhones();
+        return sendJson(res, 200, { ok: true, pid: match.pid });
       }
 
       if (path === "/api/control" && req.method === "POST") {

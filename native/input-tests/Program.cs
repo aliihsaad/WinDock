@@ -63,6 +63,21 @@ try { typing.Text("\ud800"); throw new Exception("Accepted broken surrogate"); }
 sendResults.Enqueue(1);
 try { typing.Text("a"); throw new Exception("Accepted partial text"); } catch (System.ComponentModel.Win32Exception) { checks++; }
 Check(batches[^1].Length == 1 && batches[^1][0].value.keyboard.flags == 6, "partial Unicode injection releases its packet");
+// Bringing a window forward: Windows only allows it for the process behind the latest input.
+var steps = new List<string>(); Touchpad.Input[] nudge = [];
+bool Bring(bool allowed, uint accepted = 1) {
+    steps.Clear();
+    return Foreground.Bring(new IntPtr(42),
+        inputs => { steps.Add("input"); nudge = inputs; return accepted; },
+        window => { steps.Add($"activate {window}"); return allowed; });
+}
+Check(Bring(allowed: true), "an accepted activation is a success");
+Check(steps.SequenceEqual(["input", "activate 42"]), "input comes first, or Windows refuses a background program");
+Check(nudge.Length == 1 && nudge[0].type == 0, "one mouse event is enough");
+var mouse = nudge[0].value.mouse;
+Check(mouse.flags == 0 && mouse.dx == 0 && mouse.dy == 0 && mouse.data == 0, "the event moves nothing, presses nothing and scrolls nothing");
+Check(!Bring(allowed: false), "a refusal is still reported, never hidden");
+Check(Bring(allowed: true, accepted: 0) && steps.Count == 2, "blocked input still leaves the activation to Windows");
 using var bitmap = Signature.Render(signature.RootElement);
 string? copied = null;
 typing.Paste("first\nsecond\t🙂", () => true, text => copied = text);

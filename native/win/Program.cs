@@ -9,6 +9,7 @@
 //   focus  <pid>                 bring a process's main window to the foreground
 //   close  <pid>                 ask the main window to close
 //   control <verb> [value]       volume / media / brightness / power
+//   running                      print the apps that have a window as JSON
 //   nowplaying                   print the current media session as JSON
 //
 // Exit codes: 0 success, 1 usage error, 2 runtime failure.
@@ -43,6 +44,7 @@ internal static class Program
                 "focus" => Focus(args),
                 "close" => Close(args),
                 "control" => Control(args),
+                "running" when args.Length == 1 => Running(),
                 "nowplaying" => NowPlaying(),
                 "volume" => ReadVolume(),
                 "brightness" => ReadBrightness(args),
@@ -120,13 +122,8 @@ internal static class Program
 
     private const int SW_RESTORE = 9;
 
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
-    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
 
     private static int Focus(string[] args)
     {
@@ -145,18 +142,9 @@ internal static class Program
 
         if (IsIconic(hWnd)) ShowWindow(hWnd, SW_RESTORE);
 
-        // Sharing input state can assist activation, but does not grant foreground
-        // permission. Windows can still reject a background caller; preserve the
-        // failure result instead of claiming activation succeeded.
-        var foreground = GetForegroundWindow();
-        var foreThread = GetWindowThreadProcessId(foreground, out _);
-        var thisThread = GetCurrentThreadId();
-
-        if (foreThread != thisThread) AttachThreadInput(thisThread, foreThread, true);
-        var ok = SetForegroundWindow(hWnd);
-        if (foreThread != thisThread) AttachThreadInput(thisThread, foreThread, false);
-
-        return ok ? 0 : 2;
+        if (Foreground.Bring(hWnd)) return 0;
+        Console.Error.WriteLine("focus: Windows refused to bring the window forward");
+        return 2;
     }
 
     private const uint WM_CLOSE = 0x0010;
@@ -294,6 +282,14 @@ internal static class Program
         if (proc is null) return 2;
         proc.WaitForExit(10_000);
         return proc.HasExited ? proc.ExitCode : 2;
+    }
+
+    // ---- running apps ----------------------------------------------------
+
+    private static int Running()
+    {
+        Console.Out.Write(JsonSerializer.Serialize(RunningApps.Read()));
+        return 0;
     }
 
     // ---- now playing -----------------------------------------------------

@@ -62,6 +62,8 @@ jobs:
         run: dotnet run --project native/port-tests/WinDockPortTests.csproj -c Release
       - name: Verify media artwork decoding and size limits
         run: dotnet run --project native/media-tests/WinDockMediaTests.csproj -c Release
+      - name: Verify running-app detection and laptop brightness results
+        run: dotnet run --project native/helper-tests/WinDockHelperTests.csproj -c Release
       - name: Build the Windows tray
         run: dotnet build native/tray/WinDockTray.csproj -c Release
 
