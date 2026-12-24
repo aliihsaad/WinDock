@@ -1,7 +1,7 @@
 import { renderNowPlaying, renderControlPicker, renderAppIcon, renderPowerControls, escapeHtml } from "./dock.js";
 import { icon, controlIcon } from "./icons.js";
 import { addAppTile, addControlTile, removeTile, moveTile, toWireTiles, availableControls, tileKey } from "./tiles.js";
-import { normalizeLayout, renderPages, pageCount, moveToTile } from "./launcher.js";
+import { normalizeLayout, renderPages, pageCount, moveToTile, openApp } from "./launcher.js";
 import { createInputPad } from "./input-pad.js";
 import { pairingError } from "./pairing.js";
 import { createUpdates } from "./updates.js";
@@ -136,7 +136,7 @@ async function api(path, options = {}) {
   });
   if (res.status === 401 && path !== "/api/auth") { showPair("Enter the current PIN to reconnect."); throw new Error("unauthorized"); }
   if (!res.ok) {
-    throw new Error(pairingError(await res.json().catch(() => ({}))));
+    throw Object.assign(new Error(pairingError(await res.json().catch(() => ({})))), { status: res.status });
   }
   return res.json();
 }
@@ -311,8 +311,8 @@ async function activate(button) {
     } else if (action === "launch") {
       const running = state.running.find((item) => item.id === key);
       const title = state.tiles.find((item) => item.id === key)?.label || "App";
-      await api(running ? "/api/apps/focus" : "/api/apps/launch", { method: "POST", body: JSON.stringify(running ? { pid: running.pid, id: running.id } : { id: key }) });
-      notify((running ? "Brought forward: " : "Opened: ") + title);
+      const result = await openApp(key, running, api);
+      notify((result === "focused" ? "Brought forward: " : "Opened: ") + title);
     }
   } catch (error) { report(error); }
   finally { button.disabled = false; button.removeAttribute("aria-busy"); }

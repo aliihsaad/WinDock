@@ -36,3 +36,22 @@ export function moveToTile(tiles, key, targetKey) {
   const to = tiles.findIndex((tile) => tileKey(tile) === targetKey);
   return from < 0 || to < 0 ? tiles : moveTile(tiles, key, to - from);
 }
+
+/**
+ * Tap on an app tile: bring a running app forward, or open it.
+ * The phone's list of running apps can be out of date. A 404 means the app was
+ * closed on the PC in the meantime, so the tap opens it again.
+ */
+export async function openApp(id, running, api) {
+  const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
+  if (running) {
+    try {
+      await post("/api/apps/focus", { pid: running.pid, id: running.id });
+      return "focused";
+    } catch (error) {
+      if (error.status !== 404) throw error;
+    }
+  }
+  await post("/api/apps/launch", { id });
+  return "opened";
+}

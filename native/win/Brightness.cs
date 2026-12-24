@@ -22,6 +22,10 @@ internal static class Brightness
         return displays;
     }
 
+    // Windows declares WmiSetBrightness without a return value and reports a
+    // rejected change as an exception, so no result means it worked (#52).
+    internal static bool PanelAccepted(object? result) => result is null || Convert.ToUInt32(result) == 0;
+
     public static bool Set(int percent)
     {
         percent = Math.Clamp(percent, 0, 100);
@@ -30,7 +34,7 @@ internal static class Brightness
         VisitWmi("WmiMonitorBrightnessMethods", monitor =>
         {
             var result = monitor.InvokeMethod("WmiSetBrightness", new object[] { (uint)1, (byte)percent });
-            if (result is not null && Convert.ToUInt32(result) == 0) applied++;
+            if (PanelAccepted(result)) applied++;
             else failed++;
         }, () => failed++);
         VisitPhysical((monitor, level) =>

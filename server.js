@@ -479,7 +479,11 @@ export async function createApp({
         // Browser web apps share the browser's pid, so the app id picks the window.
         const id = typeof body.id === "string" ? body.id : null;
         const match = running.find((r) => r.pid === pid && (id === null || r.id === id));
-        if (!match) return sendJson(res, 404, { error: "process not running" });
+        if (!match) {
+          // The phone acted on an old list, so send every phone the current one.
+          hub.broadcast().catch(() => {});
+          return sendJson(res, 404, { error: "process not running" });
+        }
         if (path.endsWith("focus")) await provider.focusApp(match);
         else await provider.closeApp(match);
         await hub.broadcast();

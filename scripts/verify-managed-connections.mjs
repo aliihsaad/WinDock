@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, rmdir, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request as httpsRequest } from "node:https";
@@ -122,5 +122,21 @@ try {
   await reject(managedTls(join(directory, "other.json"), "22222222-2222-4222-8222-222222222222"), /missing|unreadable/i);
   const identityFile = join(restarted.directory, "identity.json"), original = await readFile(identityFile);
   await writeFile(identityFile, "broken"); await reject(managedTls(path, id), /unreadable/i); await writeFile(identityFile, original);
+  // A crash or power cut during startup leaves the lock behind. It must not block WinDock forever.
+  const lock = join(restarted.directory, "identity.lock");
+  const leftBehind = async (ageMs) => { await mkdir(lock); const time = new Date(Date.now() - ageMs); await utimes(lock, time, time); };
+  const lockGone = () => stat(lock).then(() => false, (error) => error.code === "ENOENT");
+  await leftBehind(60 * 60000);
+  check((await managedTls(path, id)).ca === restarted.ca, "a leftover startup lock is cleared and the paired identity is kept");
+  check(await lockGone(), "the lock is released after recovery");
+  await leftBehind(-60 * 60000);
+  check((await managedTls(path, id)).ca === restarted.ca, "a leftover lock dated in the future is cleared after a clock change");
+  // A lock that another WinDock is using right now is respected.
+  await mkdir(lock);
+  let released = false;
+  const release = new Promise((resolve) => setTimeout(resolve, 3000)).then(() => { released = true; return rmdir(lock); });
+  const waited = await managedTls(path, id);
+  check(released && waited.ca === restarted.ca, "a lock in use is waited for, not taken over");
+  await release;
   console.log(`managed-connections verification passed (${checks} checks)`);
 } finally { await stop(app); await rm(directory, { recursive: true, force: true }); }

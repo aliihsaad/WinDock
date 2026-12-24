@@ -124,7 +124,7 @@ t.ok(!join(PUBLIC, "..", "server.js").startsWith(PUBLIC + "/"), "positive contro
 // ---- 6. the shipped PowerShell is constant ----
 const winSrc = readFileSync(join(root, "src", "platform", "windows.js"), "utf8");
 const psBlocks = winSrc.match(/export const \w+_PS = \[[\s\S]*?\].join\(" "\);/g) || [];
-t.ok(psBlocks.length >= 3, `found ${psBlocks.length} PowerShell blocks to inspect`);
+t.ok(psBlocks.length >= 2, `found ${psBlocks.length} PowerShell blocks to inspect`);
 for (const block of psBlocks) {
   t.ok(!/\$\{/.test(block), "PowerShell block contains no template interpolation");
 }

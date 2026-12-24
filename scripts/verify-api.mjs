@@ -9,6 +9,7 @@ import { createWindowsProvider } from "../src/platform/windows.js";
 import { createConfigStore } from "../src/config.js";
 import { createLockout } from "../src/auth.js";
 import { hostIdentity } from "../src/host-identity.js";
+import { openApp } from "../public/launcher.js";
 
 const t = createChecker("api");
 const PIN = "432187";
@@ -17,7 +18,7 @@ const INSTALLED = JSON.stringify([
   { name: "Firefox", target: "C:\\Apps\\firefox.exe", args: "", icon: "", source: "startmenu" },
   { name: "Notepad", target: "C:\\Windows\\notepad.exe", args: "", icon: "", source: "startmenu" },
 ]);
-const RUNNING = JSON.stringify([
+let RUNNING = JSON.stringify([
   { Id: 4812, ProcessName: "firefox", MainWindowTitle: "FF", Handle: 12, Path: "C:\\Apps\\firefox.exe" },
 ]);
 
@@ -26,6 +27,7 @@ const provider = createWindowsProvider({
   helperPath: "H.exe",
   exec: async (file, args) => {
     if (file === "H.exe") {
+      if (args[0] === "running") return { stdout: RUNNING };
       helperCalls.push(args);
       if (args[0] === "control" && args[1] === "brightness-set") throw new Error("unsupported monitor; private native diagnostics");
       if (args[0] === "nowplaying") return { stdout: '{"title":"Track","artist":"Band","playing":true,"artwork":"data:image/jpeg;base64,/9j/2Q=="}' };
@@ -34,7 +36,6 @@ const provider = createWindowsProvider({
       return { stdout: "" };
     }
     const script = args[args.length - 1];
-    if (script.includes("MainWindowHandle")) return { stdout: RUNNING };
     if (script.includes("WScript.Shell")) return { stdout: INSTALLED };
     return { stdout: '{"cpu":10,"memTotal":100,"memFree":40,"battery":null,"charging":null}' };
   },
@@ -185,6 +186,30 @@ t.equal((await call("/api/apps/focus", { method: "POST", body: { pid: -1 } })).s
   "a negative pid is rejected");
 t.equal((await call("/api/apps/focus", { method: "POST", body: { pid: "4812; id" } })).status, 400,
   "a non-numeric pid is rejected");
+
+// ---- tapping a tile when the phone's list of running apps is out of date ----
+// The client's own request helper reports failures as errors carrying the status.
+const phoneApi = async (path, { method, body }) => {
+  const res = await call(path, { method, body: JSON.parse(body) });
+  if (res.status !== 200) throw Object.assign(new Error(res.json.error), { status: res.status });
+  return res.json;
+};
+const firefox = { id: "c:/apps/firefox.exe", pid: 4812 };
+t.equal(await openApp(firefox.id, firefox, phoneApi), "focused", "tapping an app that is still running brings it forward");
+t.deepEqual(helperCalls.at(-1), ["focus", "4812"], "a running app is focused, not started twice");
+const stillRunning = RUNNING;
+RUNNING = "[]"; // Closed on the PC; this phone has not heard about it yet.
+t.equal(await openApp(firefox.id, firefox, phoneApi), "opened", "tapping an app that was closed on the PC opens it again");
+t.deepEqual(helperCalls.at(-1), ["launch", "C:\\Apps\\firefox.exe"], "the closed app is launched with its own target");
+t.equal(await openApp(firefox.id, undefined, phoneApi), "opened", "tapping an app that is not running opens it");
+RUNNING = stillRunning;
+const refused = async (path, options) => {
+  if (path === "/api/apps/focus") throw Object.assign(new Error("Windows refused"), { status: 500 });
+  return phoneApi(path, options);
+};
+const beforeRefusal = helperCalls.length;
+await t.rejects(() => openApp(firefox.id, firefox, refused), "any other focus failure is reported");
+t.equal(helperCalls.length, beforeRefusal, "a failed focus never starts a second copy of a running app");
 
 const control = await call("/api/control", { method: "POST", body: { verb: "volume-set", value: 30 } });
 t.equal(control.status, 200, "POST /api/control succeeds for a valid verb");

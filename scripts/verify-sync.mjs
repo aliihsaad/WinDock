@@ -30,15 +30,14 @@ t.equal(snap.type, "snapshot", "a snapshot message is typed");
 t.ok(Array.isArray(snap.tiles), "a snapshot carries tiles");
 
 // ---- live socket ----
-const RUNNING = JSON.stringify([
+let RUNNING = JSON.stringify([
   { Id: 4812, ProcessName: "firefox", MainWindowTitle: "FF", Handle: 12, Path: "C:\\Apps\\firefox.exe" },
 ]);
 const provider = createWindowsProvider({
   helperPath: "H.exe",
   exec: async (file, args) => {
-    if (file === "H.exe") return { stdout: "" };
+    if (file === "H.exe") return { stdout: args[0] === "running" ? RUNNING : "" };
     const script = args[args.length - 1];
-    if (script.includes("MainWindowHandle")) return { stdout: RUNNING };
     if (script.includes("WScript.Shell")) return { stdout: "[]" };
     return { stdout: "{}" };
   },
@@ -132,6 +131,20 @@ t.ok(frames.length >= 2, `a change broadcasts a new snapshot (frames: ${frames.l
 const latest = frames.at(-1);
 t.equal(latest.tiles.length, 1, "the broadcast snapshot carries the new tile");
 t.equal(latest.tiles[0].verb, "mute-toggle", "the broadcast snapshot carries the correct tile");
+
+// The app was closed on the PC, so a phone acting on its old list is told, and
+// every phone gets the current one.
+RUNNING = "[]";
+const framesBeforeStale = frames.length;
+const stale = await fetch(`${base}/api/apps/focus`, {
+  method: "POST",
+  headers: { "content-type": "application/json", cookie, origin: base },
+  body: JSON.stringify({ pid: 4812 }),
+});
+t.equal(stale.status, 404, "focusing an app that was closed on the PC is refused");
+await new Promise((r) => setTimeout(r, 250));
+t.equal(frames.length, framesBeforeStale + 1, "a phone with an outdated list triggers one fresh snapshot");
+t.equal(frames.at(-1).running.length, 0, "the fresh snapshot no longer lists the closed app");
 
 live.close();
 await new Promise((r) => setTimeout(r, 100));

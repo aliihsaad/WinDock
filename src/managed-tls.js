@@ -1,8 +1,9 @@
 /** Per-installation CA. A stable TLS name separates authenticated identity from IP routing. */
 import "reflect-metadata";
 import { webcrypto, X509Certificate, createPrivateKey, createPublicKey, createHash, randomBytes } from "node:crypto";
-import { readFile, mkdir, rmdir } from "node:fs/promises";
+import { readFile, mkdir, rmdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import * as x509 from "@peculiar/x509";
 import { privateDirectory, writePrivateJson } from "./private-store.js";
 
@@ -50,13 +51,31 @@ async function renewLeaf(record, now) {
   return { ...record, cert: cert.toString("pem"), key: await pemKey(keys.privateKey) };
 }
 
+// The lock is normally held for a fraction of a second while the identity is read or created.
+const ABANDONED_LOCK_MS = 10_000;
+/**
+ * One host at a time may set up the identity. A crash or power cut during startup
+ * leaves the lock behind, so an old one is cleared. That is safe: the identity files
+ * are replaced atomically and fully checked below, whoever wrote them.
+ */
+async function lockIdentity(lock) {
+  for (;;) {
+    try { return await mkdir(lock); }
+    catch (error) { if (error.code !== "EEXIST") throw error; }
+    try {
+      // The absolute age also covers a lock dated in the future by a clock change.
+      if (Math.abs(Date.now() - (await stat(lock)).mtimeMs) > ABANDONED_LOCK_MS) await rmdir(lock);
+      else await delay(100);
+    } catch (error) { if (error.code !== "ENOENT") throw error; /* Released in the meantime. */ }
+  }
+}
+
 export async function managedTls(configPath, hostId, { now = Date.now } = {}) {
   if (!configPath || !/^[0-9a-f-]{36}$/.test(hostId)) throw new Error("Managed HTTPS requires a persistent configuration and host identity.");
   const directory = await privateDirectory(`${configPath}.secure`);
   const file = join(directory, "identity.json"), markerFile = `${configPath}.secure-identity`;
   const lock = join(directory, "identity.lock");
-  try { await mkdir(lock); }
-  catch (error) { if (error.code === "EEXIST") throw new Error("WinDock identity is in use or setup was interrupted. Close other hosts and check the identity directory before retrying."); throw error; }
+  await lockIdentity(lock);
   let record;
   try {
     let marker;

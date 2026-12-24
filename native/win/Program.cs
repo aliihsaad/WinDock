@@ -9,6 +9,7 @@
 //   focus  <pid>                 bring a process's main window to the foreground
 //   close  <pid>                 ask the main window to close
 //   control <verb> [value]       volume / media / brightness / power
+//   running                      print the apps that have a window as JSON
 //   nowplaying                   print the current media session as JSON
 //
 // Exit codes: 0 success, 1 usage error, 2 runtime failure.
@@ -43,6 +44,7 @@ internal static class Program
                 "focus" => Focus(args),
                 "close" => Close(args),
                 "control" => Control(args),
+                "running" when args.Length == 1 => Running(),
                 "nowplaying" => NowPlaying(),
                 "volume" => ReadVolume(),
                 "brightness" => ReadBrightness(args),
@@ -294,6 +296,14 @@ internal static class Program
         if (proc is null) return 2;
         proc.WaitForExit(10_000);
         return proc.HasExited ? proc.ExitCode : 2;
+    }
+
+    // ---- running apps ----------------------------------------------------
+
+    private static int Running()
+    {
+        Console.Out.Write(JsonSerializer.Serialize(RunningApps.Read()));
+        return 0;
     }
 
     // ---- now playing -----------------------------------------------------

@@ -5,7 +5,9 @@
  *
  *  - Inventory / telemetry (read-only) runs a CONSTANT PowerShell script that
  *    emits JSON. No caller input is ever interpolated into these strings, so
- *    the script text is fixed at module load and cannot be influenced.
+ *    the script text is fixed at module load and cannot be influenced. Scripts
+ *    must not use Add-Type: it compiles a DLL into Temp, which antivirus
+ *    software reports as malware. Win32 calls belong in the helper.
  *
  *  - Every action (launch, focus, close, control) is dispatched to
  *    WinDockHelper.exe as an argv ARRAY. Arguments are passed as separate argv
@@ -57,19 +59,6 @@ export const INVENTORY_PS = [
   "  }",
   "}};",
   "$out | ConvertTo-Json -Compress -Depth 3",
-].join(" ");
-
-/** Constant PowerShell: processes owning a top-level window. */
-export const RUNNING_PS = [
-  "$ErrorActionPreference='SilentlyContinue';",
-  "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false);",
-  "Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public static class WinDockIdentity { [DllImport(\"kernel32.dll\")] static extern IntPtr OpenProcess(uint access, bool inherit, int id); [DllImport(\"kernel32.dll\")] static extern bool CloseHandle(IntPtr handle); [DllImport(\"kernel32.dll\", CharSet=CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr handle, ref uint length, StringBuilder value); public static string Read(int id) { var handle=OpenProcess(0x1000,false,id); if(handle==IntPtr.Zero)return null; try { uint length=256; var value=new StringBuilder(256); return GetApplicationUserModelId(handle,ref length,value)==0?value.ToString():null; } finally { CloseHandle(handle); } } }';",
-  "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } |",
-  "  Select-Object Id,ProcessName,MainWindowTitle,",
-  "    @{n='Handle';e={[int64]$_.MainWindowHandle}},",
-  "    @{n='Path';e={$_.Path}},",
-  "    @{n='AppUserModelId';e={[WinDockIdentity]::Read($_.Id)}} |",
-  "  ConvertTo-Json -Compress -Depth 3",
 ].join(" ");
 
 /** Constant PowerShell: CPU, memory and battery snapshot. */
@@ -179,7 +168,7 @@ export function parseInstalled(raw) {
 }
 
 /**
- * Parse running-window JSON into stable identities.
+ * Parse the helper's running-window JSON into stable identities.
  * A process is only a dock-visible app when it owns a top-level window.
  */
 export function parseRunning(raw) {
@@ -307,7 +296,7 @@ export function createWindowsProvider({ exec, helperPath = process.env.WINDOCK_H
     },
 
     async listRunningApps() {
-      const { stdout } = await ps(RUNNING_PS);
+      const { stdout } = await helper(["running"]);
       return parseRunning(stdout);
     },
 

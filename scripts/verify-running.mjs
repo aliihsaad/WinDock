@@ -7,9 +7,6 @@ import {
   parseStats,
   appIdFromTarget,
   createWindowsProvider,
-  RUNNING_PS,
-  PS_FLAGS,
-  POWERSHELL,
 } from "../src/platform/windows.js";
 
 const t = createChecker("running");
@@ -50,16 +47,18 @@ const emptyStats = parseStats("");
 t.equal(emptyStats.cpu, null, "absent stats degrade to null rather than NaN");
 t.equal(emptyStats.memory, null, "absent memory degrades to null");
 
-let captured = null;
+const calls = [];
 const provider = createWindowsProvider({
+  helperPath: "H.exe",
   exec: async (file, args) => {
-    captured = { file, args };
+    calls.push({ file, args });
     return { stdout: read("running.json") };
   },
 });
 t.equal((await provider.listRunningApps()).length, 2, "provider returns parsed running apps");
-t.equal(captured.file, POWERSHELL, "provider invokes powershell.exe");
-t.deepEqual(captured.args, [...PS_FLAGS, RUNNING_PS], "provider passes the constant running script");
+// This runs on every dock update. PowerShell had to compile a DLL into Temp for
+// it each time, which antivirus software reported as malware (#63).
+t.deepEqual(calls, [{ file: "H.exe", args: ["running"] }], "only the bundled helper reads the running apps");
 
 const storeApp = parseRunning(JSON.stringify([{ Id: 100, Handle: 1234, ProcessName: "Claude", Path: "C:\\Program Files\\WindowsApps\\Claude_2.0\\Claude.exe", AppUserModelId: "Claude_pzs8sxrjxfjjc!Claude" }]));
 t.equal(storeApp[0].id, appIdFromTarget("shell:AppsFolder\\Claude_pzs8sxrjxfjjc!Claude"), "packaged running identity matches catalog identity across executable updates");
