@@ -104,7 +104,7 @@ await hypr.provider.focusApp({ pid: 2770788, address: "0x5cc35e79cd00" });
 t.deepEqual(hypr.calls, [["hyprctl", "eval", hyprWindowLua("focus", "0x5cc35e79cd00")]], "focus is one guarded Lua call");
 hypr = hyprFake({ evalReply: "error: [string]:1: windock: window not found" });
 const gone = await hypr.provider.closeApp({ pid: 2770788, address: "0x5cc35e79cd00" }).catch((error) => error);
-t.equal(gone.status, 404, "a window that closed since the last refresh is reported, not substituted");
+t.equal(gone.status, 409, "a window that closed since the last refresh is reported, not substituted");
 t.equal(hypr.calls.length, 1, "nothing is dispatched after the guard fails");
 await t.rejects(() => hypr.provider.closeApp({ pid: 1, address: "0x1 & 0x2" }), "close requires a valid address");
 await t.rejects(() => hypr.provider.focusApp({ pid: 1 }), "focus requires an address");
@@ -116,7 +116,9 @@ t.deepEqual(hypr.calls.slice(1), [
   ["hyprctl", "dispatch", "focuswindow", "address:0x5cc35e79cd00"],
 ], "hyprlang configs re-check the window, then dispatch by address");
 const legacyGone = await hypr.provider.closeApp({ pid: 1, address: "0x999999" }).catch((error) => error);
-t.equal(legacyGone.status, 404, "hyprlang close of a vanished window is refused");
+t.equal(legacyGone.status, 409, "hyprlang close of a vanished window is refused");
+const goneWhileFocusing = await hypr.provider.focusApp({ pid: 1, address: "0x999999" }).catch((error) => error);
+t.equal(goneWhileFocusing.status, 409, "only a 404 lets the phone open the app again, and another window may still be open");
 t.ok(!hypr.calls.some((call) => call.includes("closewindow")), "no closewindow is sent for a vanished window");
 t.equal(hypr.calls.filter((call) => call[1] === "eval").length, 1, "the config type is detected once");
 

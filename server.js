@@ -202,16 +202,15 @@ export async function createApp({
     return apps;
   }
 
-  // Phones get a change before its answer, so an older snapshot cannot follow it.
-  // A slow check must not turn the finished action into a timeout on the phone.
+  // Phones normally get a change before its answer. A slow check must not turn the
+  // finished action into a timeout on the phone, so the wait is limited.
   const updatePhones = () => Promise.race([hub.broadcast(), delay(2000, null, { ref: false })]);
 
   async function dockState() {
-    const [config, running] = await Promise.all([
-      configStore.load(),
-      // A failed check does not mean that every app was closed, so keep the last known list.
-      runningApps().catch(() => lastRunning),
-    ]);
+    // A failed check does not mean that every app was closed, so keep the last known list.
+    const running = await runningApps().catch(() => lastRunning);
+    // The dock comes last: a layout saved during a slow check must not be sent in its old form.
+    const config = await configStore.load();
     const runningIds = new Set(running.map((r) => r.id));
     return {
       platform: provider.id,

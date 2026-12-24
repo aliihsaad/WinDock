@@ -446,7 +446,8 @@ export function createLinuxProvider({
   async function windowAction(action, running) {
     const address = typeof running?.address === "string" ? running.address.toLowerCase() : "";
     if (!WINDOW_ADDRESS.test(address)) throw new Error(`${action} requires a window address`);
-    const gone = () => failure("That window is no longer open.", 404);
+    // Not a 404: that means the app is not running, and the phone would open it again.
+    const gone = () => failure("That window is no longer open.", 409);
     if (luaConfig !== false) {
       const out = await hyprctl(["eval", hyprWindowLua(action, address)]);
       if (out === "ok") {

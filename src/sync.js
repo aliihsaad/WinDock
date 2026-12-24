@@ -73,7 +73,10 @@ export function createSyncHub({ server, servers = [server], isAuthorized, getSta
     ws.on("pong", () => alive.set(ws, true));
     ws.on("error", () => {});
     try {
-      ws.send(await snapshot());
+      const first = await snapshot();
+      // The pairing can end while the snapshot waits for its turn.
+      if (isAuthorized(req)) ws.send(first);
+      else ws.terminate();
     } catch {
       /* a client that vanished mid-handshake needs no snapshot */
     }

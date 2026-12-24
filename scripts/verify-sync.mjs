@@ -141,6 +141,8 @@ t.equal(latest.tiles[0].verb, "mute-toggle", "the broadcast snapshot carries the
 // The check for running apps hangs. The Android app gives up on an answer after 8 seconds.
 let releaseCheck;
 stuckCheck = new Promise((r) => { releaseCheck = r; });
+const beforeSave = app.hub.broadcast(); // This update started before the save.
+await new Promise((r) => setTimeout(r, 60));
 const savedWhileStuck = await Promise.race([
   fetch(`${base}/api/tiles`, {
     method: "PUT",
@@ -150,10 +152,13 @@ const savedWhileStuck = await Promise.race([
   new Promise((r) => setTimeout(r, 5000, "no answer")),
 ]);
 t.equal(savedWhileStuck, 200, "a finished save is answered although the update for the phones hangs");
+const framesAtAnswer = frames.length;
 stuckCheck = null;
 releaseCheck();
+await beforeSave;
 await new Promise((r) => setTimeout(r, 250));
-t.equal(frames.at(-1).tiles[0].verb, "volume-up", "the phones still get that update afterwards");
+t.ok(frames.length > framesAtAnswer, "the phones still get that update afterwards");
+t.ok(frames.slice(framesAtAnswer).every((f) => f.tiles[0].verb === "volume-up"), "an update that started before the save never brings the old layout back");
 
 // The app was closed on the PC, so a phone acting on its old list is told, and
 // every phone gets the current one.
@@ -180,10 +185,10 @@ await rm(dir, { recursive: true, force: true });
 
 // ---- overlapping updates: every phone must end up with the current state ----
 // Reading the state takes time, and it can look at the PC early or late in that time.
-let current = 0, gate = null, looksLate = false, reads = 0, active = 0, overlapped = false, unreadable = false;
+let paired = true, current = 0, gate = null, looksLate = false, reads = 0, active = 0, overlapped = false, unreadable = false;
 const pause = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const raceServer = createServer();
-const hub = createSyncHub({ server: raceServer, isAuthorized: () => true, getState: async () => {
+const hub = createSyncHub({ server: raceServer, isAuthorized: () => paired, getState: async () => {
   reads += 1;
   if (active) overlapped = true;
   active += 1;
@@ -252,6 +257,18 @@ await pause();
 t.equal(second.seen.at(-1), 4, "the first snapshot of a new connection never replaces a newer one");
 t.equal(first.seen.at(-1), 4, "phones that were already connected get the change too");
 t.ok(!overlapped, "the state is read by one update at a time");
+
+// The pairing ends while a new connection waits for its first snapshot.
+held = hold();
+const expired = await phone();
+await pause();
+paired = false;
+held.laterReadsRunFreely();
+held.release();
+await pause();
+t.deepEqual(expired.seen, [], "a phone whose pairing ended gets no first snapshot");
+expired.ws.terminate();
+paired = true;
 
 held = hold();
 const busy = hub.broadcast();
