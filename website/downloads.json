@@ -1,11 +1,11 @@
 {
   "version": "0.3.3",
   "available": true,
-  "generatedAt": "2026-12-24T17:55:19.580Z",
+  "generatedAt": "2026-12-24T18:32:40.426Z",
   "windows": {
     "url": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/WinDockSetup.exe",
-    "bytes": 124410866,
-    "sha256": "7221591720859224685c625ef91ae6135eec6ca6af459181a03af946343ccae9"
+    "bytes": 124421053,
+    "sha256": "986608631b5ab438a851653007c73cceddeb0be1f0dee837fa70eb2d73b10dfd"
   },
   "android": {
     "url": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/WinDock-android-debug.apk",
@@ -18,13 +18,13 @@
   "linux": {
     "arch": {
       "url": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/WinDock-linux-x64.pkg.tar.zst",
-      "bytes": 44859517,
-      "sha256": "73ab94ffefe188ea8ca1246a06ebf62358c9a9f972af40b7b1c94c05769f701d"
+      "bytes": 44858917,
+      "sha256": "a7c112b50e379e6a63958c82583b0b682ecbffdeb37e9e7bd243b709daeb603d"
     },
     "debian": {
       "url": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/WinDock-linux-amd64.deb",
-      "bytes": 31891816,
-      "sha256": "3fa061a4f4401e22d8be6143b97f8219ea8209801c6e4b0596705461bc1a9201"
+      "bytes": 31890496,
+      "sha256": "e943f96b6017d19c71cbe3210670442013399eeacb66f63df213bd403852f0ab"
     },
     "checksums": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/SHA256SUMS-linux.txt"
   }
