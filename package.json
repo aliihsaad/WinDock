@@ -29,6 +29,6 @@
     "@peculiar/x509": "2.2.0",
     "qrcode-generator": "2.0.4",
     "reflect-metadata": "0.2.2",
-    "ws": "^8.21.1"
+    "ws": "^8.23.4"
   }
 }
