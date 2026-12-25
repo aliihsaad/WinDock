@@ -80,6 +80,10 @@ try {
   const nativePayload = JSON.parse(Buffer.from(nativeInvite.invitation.slice(13), "base64url"));
   check((await call(app, "/api/pairing/claim", { body: { hostId: id, secret: nativePayload.secret } })).status === 200, "native-window code uses the unchanged secure Android claim protocol");
   check((await call(app, "/api/pairing/claim", { body: { hostId: id, secret: nativePayload.secret } })).status === 401, "native-window code remains single-use");
+  const diagnosis = await call(app, "/api/pairing/diagnostics", { plain: true });
+  check(JSON.parse(diagnosis.data).pairedPhones === 2, "the PC's diagnostics count the securely paired phones");
+  check(!diagnosis.data.includes(token) && !diagnosis.data.includes("PRIVATE"), "diagnostics contain no token or private key");
+  check((await call(app, "/api/pairing/diagnostics", { cookie })).status === 403, "phones cannot read the PC's diagnostics");
   check((await call(app, "/api/state", { cookie })).status === 200, "showing a new code preserves existing paired sessions");
   check((await call(app, "/api/state", { cookie: `windock_session=${token}`, plain: true })).status === 401, "HTTPS token cannot authorize legacy HTTP");
   check(!(await readFile(join(manager.directory, "sessions.json"), "utf8")).includes(token), "desktop persists token hashes, not bearer tokens");

@@ -287,7 +287,7 @@ export async function createApp({
       }
       if (path === "/api/pairing/diagnostics" && req.method === "GET") {
         if (!local || !sameOrigin(req)) return sendJson(res, 403, { error: "Diagnostics are available on the computer." });
-        return sendJson(res, 200, managed ? { ...managed.diagnostics, managedPort: state.managedPort } : { state: "manual HTTPS only" });
+        return sendJson(res, 200, managed ? { ...managed.diagnostics, managedPort: state.managedPort, pairedPhones: secureSessions.size } : { state: "manual HTTPS only" });
       }
       if (path === "/api/pairing/network" && req.method === "GET") {
         if (!local || !sameOrigin(req)) return sendJson(res, 403, { error: "Open connection checks on the computer itself." });

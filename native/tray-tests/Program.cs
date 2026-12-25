@@ -137,4 +137,24 @@ void Same<T>(T actual, T expected, string message) =>
     finally { Registry.CurrentUser.DeleteSubKeyTree(testKey, throwOnMissingSubKey: false); }
 }
 
+// ---- copy diagnostics -------------------------------------------------------
+{
+    var text = Diagnostics.Build(new DiagnosticsInfo("0.3.4", new Version(10, 0, 26300), "running", 8620, 8621, 2, StartupState.On),
+        ["2026-12-25 10:00:00 WinDock 0.3.4 opened", "2026-12-25 10:00:01 server ready on port 8620"]);
+    Same(text, string.Join(Environment.NewLine, "WinDock 0.3.4", "Windows 11 (10.0.26300)", "Server: running", "Ports: 8620, secure 8621",
+        "Securely paired phones: 2", "Start with Windows: on", "", "Log:", "2026-12-25 10:00:00 WinDock 0.3.4 opened",
+        "2026-12-25 10:00:01 server ready on port 8620"), "everything that helps, in a readable order");
+    var stopped = Diagnostics.Build(new DiagnosticsInfo("0.3.4", new Version(10, 0, 19045), "not running", null, null, null, StartupState.BlockedByWindows), []);
+    Check(stopped.Contains("Windows 10 (10.0.19045)"), "Windows 10 is named correctly");
+    Check(stopped.Contains("Ports: unknown") && stopped.Contains("Securely paired phones: unknown"), "a stopped server leaves no gaps: " + stopped);
+    Check(stopped.Contains("Start with Windows: switched off in Windows' settings"), "the startup state is explained");
+    Check(stopped.EndsWith("Log:" + Environment.NewLine + "(empty)"), "an empty log is said so");
+
+    Same(Diagnostics.ReadServer("""{"hostId":"x","managedPort":8621,"pairedPhones":3}"""), (8621, 3), "the server's answer");
+    Same(Diagnostics.ReadServer("""{"state":"manual HTTPS only"}"""), (null, null), "manual HTTPS has neither value");
+    Same(Diagnostics.ReadServer("""{"managedPort":"x","pairedPhones":-1.5}"""), (null, null), "unexpected values are ignored");
+    Same(Diagnostics.ReadServer("[]"), (null, null), "an unexpected answer is ignored");
+    Same(Diagnostics.ReadServer("not json"), (null, null), "an unreadable answer is ignored");
+}
+
 Console.WriteLine($"TRAY TESTS OK: {checks} assertions");

@@ -115,6 +115,7 @@ internal sealed partial class TrayApp : ApplicationContext
         _downloadUpdate = new ToolStripMenuItem("Download update…", null, (_, _) => OpenRelease(_availableUpdate?.ReleasePage)) { Visible = false };
         _icon.ContextMenuStrip.Items.Add(_checkUpdates);
         _icon.ContextMenuStrip.Items.Add(_downloadUpdate);
+        _icon.ContextMenuStrip.Items.Add("Copy diagnostics", null, async (_, _) => await CopyDiagnostics());
         _icon.ContextMenuStrip.Items.Add("Quit WinDock", null, async (_, _) => { if (await StopRecording()) ExitThread(); });
         _icon.DoubleClick += (_, _) => ShowInfo();
         _icon.BalloonTipClicked += (_, _) => { if (_balloonFiles) OpenTransfers(); else if (_balloonRelease is { } page) OpenRelease(page); };
@@ -273,6 +274,38 @@ internal sealed partial class TrayApp : ApplicationContext
         ShowNotRunning("not running", "WinDock — not running");
         if (MessageBox.Show($"WinDock could not run its server.\n\n{message}\n\nOpen Server port settings? You can also open them later from the tray menu.",
             "WinDock", MessageBoxButtons.YesNo, MessageBoxIcon.Error) == DialogResult.Yes) ConfigureServerPort();
+    }
+
+    /// <summary>For bug reports. The text only goes to the clipboard; the user sees it before sending it.</summary>
+    private async Task CopyDiagnostics()
+    {
+        int? port = null, securePort = null, phones = null;
+        var server = _endpoint; // "starting…", "restarting…" or "not running"
+        if (Uri.TryCreate(_endpoint, UriKind.Absolute, out var endpoint))
+        {
+            port = endpoint.Port;
+            server = "running, but not answering";
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(3));
+                (securePort, phones) = Diagnostics.ReadServer(await _captureHttp.GetStringAsync(
+                    $"http://127.0.0.1:{endpoint.Port}/api/pairing/diagnostics", timeout.Token));
+                server = "running";
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { if (_stopping) return; }
+        }
+        var text = Diagnostics.Build(new DiagnosticsInfo(Version, Environment.OSVersion.Version, server, port, securePort, phones, ReadStartup()), _log.Tail(40));
+        try
+        {
+            // Another program can hold the clipboard for a moment.
+            Clipboard.SetDataObject(text, copy: true, retryTimes: 10, retryDelay: 100);
+            ShowBalloon("Diagnostics copied", "Paste them into your bug report. They contain no PINs, keys or names.");
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            MessageBox.Show("The clipboard is in use by another program. Please try again.", "WinDock", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private StartupState ReadStartup()
