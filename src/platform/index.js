@@ -55,7 +55,7 @@ export const PROVIDERS = Object.freeze({
  */
 export function createProvider({ os = platform(), exec, ...rest } = {}) {
   // Only the real host keeps helpers running; a caller with its own exec sees every call.
-  if (!exec) { exec = createExec(); rest = { mediaSpawn: spawn, ...rest }; }
+  if (exec === undefined) { exec = createExec(); rest = { mediaSpawn: spawn, ...rest }; }
   const factory = PROVIDERS[os];
   if (!factory) {
     const supported = Object.keys(PROVIDERS).join(", ");

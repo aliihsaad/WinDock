@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Windows: **Start with Windows** in the tray menu. Updates keep the setting; before,
+  installing an update could switch it off. If Wi-Fi connects later than WinDock,
+  WinDock now notices and shows the right address.
+- Windows: if WinDock's server crashes, the tray restarts it after 2, 10 and 30 seconds.
+  After three restarts in ten minutes it stops and says why.
+- Windows: a small log and **Copy diagnostics** in the tray menu for bug reports. The log
+  stays on the PC, never holds PINs, keys, file names or music titles, and is removed
+  when WinDock is uninstalled. Nothing is sent anywhere.
+- Windows: an open dock no longer starts a program every two seconds to ask for the
+  current song. One helper stays open and waits for changes.
 - Security: update the `ws` connection library to 8.23.4, which fixes five known
   denial-of-service flaws.
 - Native iPhone companion source and simulator checks remain in development;

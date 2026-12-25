@@ -82,6 +82,9 @@ Starting with 0.2.1-preview.1, the Windows tray offers **Check for updates** and
 checks at startup. A newer release shows a notification and download menu item;
 installation remains manual. Older installations need one manual upgrade first.
 
+**Start with Windows:** switch it on or off in the tray menu, or in the installer.
+Updates keep your choice. If the server ever crashes, the tray restarts it by itself.
+
 For USB, connect a data-capable cable and enable **USB tethering** on Android.
 Select **Connect by USB → Find USB PC**, then use the saved secure pairing or
 scan the computer's code. Older hosts use the displayed PIN.
@@ -389,7 +392,9 @@ More detail: [developer reference](docs/DEVELOPMENT.md) ·
 ## Contributing
 
 [Open an issue](https://github.com/aliihsaad/WinDock/issues) with your Windows
-version or Linux desktop, phone model, reproduction steps, and expected behavior. For changes,
+version or Linux desktop, phone model, reproduction steps, and expected behavior. On
+Windows, **Copy diagnostics** in the tray menu collects the versions, ports and last log
+lines for you to paste; read them before you post. For changes,
 keep the platform-provider boundary intact and run `npm test`; native or Android
 changes also need the relevant platform checks. Never include pairing PINs,
 session cookies, or your personal dock configuration in a report or commit.
