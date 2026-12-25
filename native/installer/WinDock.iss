@@ -25,6 +25,8 @@ MinVersion=10.0.17763
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
+; The tray can change "Start with Windows" too, so an update shows the current setting, not the last choice made here.
+UsePreviousTasks=no
 WizardStyle=modern dark
 SetupIconFile=..\tray\Assets\WinDock.ico
 UninstallDisplayIcon={app}\WinDockTray.exe
@@ -42,7 +44,8 @@ VersionInfoDescription=WinDock Setup
 
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
-Name: autostart; Description: "Start WinDock when I sign in to Windows"; Flags: unchecked
+Name: autostart; Description: "Start WinDock when I sign in to Windows"; Flags: unchecked; Check: not StartsWithWindows
+Name: keepautostart; Description: "Start WinDock when I sign in to Windows"; Check: StartsWithWindows
 
 [Files]
 Source: "{#PackageDir}\WinDockTray.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -64,11 +67,22 @@ Name: "{autoprograms}\WinDock"; Filename: "{app}\WinDockTray.exe"; WorkingDir: "
 Name: "{autodesktop}\WinDock"; Filename: "{app}\WinDockTray.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "WinDock"; ValueData: """{app}\WinDockTray.exe"""; Flags: uninsdeletevalue; Tasks: autostart
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "WinDock"; Flags: deletevalue; Tasks: not autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "WinDock"; ValueData: """{app}\WinDockTray.exe"""; Flags: uninsdeletevalue; Tasks: autostart keepautostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "WinDock"; Flags: deletevalue uninsdeletevalue; Tasks: not (autostart or keepautostart)
+
+[UninstallDelete]
+; Only the log: the folder above can hold certificates that somebody made for their own HTTPS setup.
+Type: filesandordirs; Name: "{localappdata}\WinDock\logs"
+Type: dirifempty; Name: "{localappdata}\WinDock"
 
 [Run]
 Filename: "{app}\WinDockTray.exe"; Description: "Open WinDock"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function StartsWithWindows: Boolean;
+begin
+  Result := RegValueExists(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'WinDock');
+end;
 
 [Messages]
 FinishedHeadingLabel=WinDock is ready.

@@ -605,9 +605,10 @@ export async function createApp({
   return { server, secureServer, managedServer, managed, hub, inputHub, provider, configStore, dockState, state, sessions, secureSessions, lockout };
 }
 
-export async function start({ port, securePort, managedPort, managedHttps = true, host = process.env.WINDOCK_HOST || "", discoveryPort = DISCOVERY_PORT, ...appOptions } = {}) {
+export async function start({ port, securePort, managedPort, managedHttps = true, host = process.env.WINDOCK_HOST || "", discoveryPort = DISCOVERY_PORT,
+  findAddress = () => primaryAddress(undefined, host), addressCheckMs = 5000, onAddressChange = null, ...appOptions } = {}) {
   const choice = serverPortChoice(port, process.env.PORT);
-  const address = primaryAddress(undefined, host);
+  let address = findAddress();
   const certFile = process.env.WINDOCK_TLS_CERT, keyFile = process.env.WINDOCK_TLS_KEY;
   if (Boolean(certFile) !== Boolean(keyFile)) throw new Error("Set both WINDOCK_TLS_CERT and WINDOCK_TLS_KEY; HTTPS configuration is incomplete.");
   const tls = appOptions.tls ?? (certFile ? { cert: await readFile(certFile), key: await readFile(keyFile) } : null);
@@ -643,14 +644,33 @@ export async function start({ port, securePort, managedPort, managedHttps = true
   }
 
   port = binding.port;
-  const endpoint = address ? `http://${address}:${port}` : `http://localhost:${port}`;
-  const secureEndpoint = secureBinding ? `https://${address || "localhost"}:${secureBinding.port}` : null;
-  const managedEndpoint = managedBinding ? `https://${address || "127.0.0.1"}:${managedBinding.port}` : null;
+  const endpoint = () => address ? `http://${address}:${port}` : `http://localhost:${port}`;
+  const secureEndpoint = () => secureBinding ? `https://${address || "localhost"}:${secureBinding.port}` : null;
+  const managedEndpoint = () => managedBinding ? `https://${address || "127.0.0.1"}:${managedBinding.port}` : null;
   const discovery = startDiscovery({ endpoint, secureEndpoint, managedEndpoint, hostId: identity, port: discoveryPort });
   app.state.discoveryPort = discoveryPort;
   const portNotice = [binding.portNotice, secureBinding?.portNotice ? `HTTPS: ${secureBinding.portNotice}` : ""].filter(Boolean).join(" ");
-  return { ...app, endpoint, secureEndpoint, managedEndpoint, pairUrl: managed ? `http://127.0.0.1:${port}/pair` : null,
+  const running = { ...app, get endpoint() { return endpoint(); }, get secureEndpoint() { return secureEndpoint(); },
+    get managedEndpoint() { return managedEndpoint(); }, pairUrl: managed ? `http://127.0.0.1:${port}/pair` : null,
     discovery, port, securePort: secureBinding?.port, managedPort: managedBinding?.port, portNotice };
+  // Started with Windows, WinDock can be faster than Wi-Fi. A lost network keeps the last address.
+  if (onAddressChange) {
+    const timer = setInterval(() => {
+      let found = null;
+      try { found = findAddress(); } catch { /* the chosen adapter is gone for now */ }
+      if (!found || found === address) return;
+      address = found;
+      onAddressChange(running);
+    }, addressCheckMs);
+    timer.unref();
+    app.server.on("close", () => clearInterval(timer));
+  }
+  return running;
+}
+
+/** The changed lines of the ready message, which the tray reads at any time. */
+export function addressMessage({ endpoint, secureEndpoint }) {
+  return `  open:     ${endpoint}\n${secureEndpoint ? `  secure:   ${secureEndpoint}\n` : ""}`;
 }
 
 /** Printed once the host is listening. The Windows tray reads the address and PIN from it. */
@@ -665,7 +685,10 @@ if (isMain) {
   // The Windows tray keeps a log file. Everywhere else the output stays as it was.
   const tray = process.env.WINDOCK_TRAY === "1";
   if (tray) installCrashLog();
-  start(tray ? { diagnostics: createDiagnostics({ write: (line) => process.stderr.write(`${line}\n`) }) } : {})
+  start(tray ? {
+    diagnostics: createDiagnostics({ write: (line) => process.stderr.write(`${line}\n`) }),
+    onAddressChange: (host) => process.stdout.write(addressMessage(host)),
+  } : {})
     .then((host) => {
       process.stdout.write(readyMessage(host));
     })

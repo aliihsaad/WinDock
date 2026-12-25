@@ -47,6 +47,7 @@ internal sealed partial class TrayApp : ApplicationContext
     private readonly RestartPolicy _restarts = new();
     private readonly System.Windows.Forms.Timer _restartTimer = new();
     private readonly LogFile _log;
+    private readonly StartupSetting _startup = new(Environment.ProcessPath ?? Application.ExecutablePath);
     private bool _restarted;
     private DateTime _signingOut = DateTime.MinValue;
     private string _portNotice = "";
@@ -107,6 +108,9 @@ internal sealed partial class TrayApp : ApplicationContext
         captures.DropDownItems.Add("Signatures", null, (_, _) => OpenCaptures(false, true));
         _icon.ContextMenuStrip.Items.Add(captures);
         _icon.ContextMenuStrip.Items.Add(new ToolStripSeparator());
+        var startup = new ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStartup());
+        _icon.ContextMenuStrip.Opening += (_, _) => startup.Checked = ReadStartup() == StartupState.On;
+        _icon.ContextMenuStrip.Items.Add(startup);
         _checkUpdates = new ToolStripMenuItem("Check for updates…", null, async (_, _) => await CheckUpdates(true));
         _downloadUpdate = new ToolStripMenuItem("Download update…", null, (_, _) => OpenRelease(_availableUpdate?.ReleasePage)) { Visible = false };
         _icon.ContextMenuStrip.Items.Add(_checkUpdates);
@@ -269,6 +273,35 @@ internal sealed partial class TrayApp : ApplicationContext
         ShowNotRunning("not running", "WinDock — not running");
         if (MessageBox.Show($"WinDock could not run its server.\n\n{message}\n\nOpen Server port settings? You can also open them later from the tray menu.",
             "WinDock", MessageBoxButtons.YesNo, MessageBoxIcon.Error) == DialogResult.Yes) ConfigureServerPort();
+    }
+
+    private StartupState ReadStartup()
+    {
+        try { return _startup.State; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return StartupState.Off; }
+    }
+
+    private void ToggleStartup()
+    {
+        try
+        {
+            var wasOn = _startup.State == StartupState.On;
+            if (wasOn) _startup.Disable();
+            else _startup.Enable();
+            var state = _startup.State;
+            _log.Write($"start with Windows: {state}");
+            if (state == StartupState.BlockedByWindows)
+            {
+                // Somebody switched WinDock off in Windows itself. Only that page may change it.
+                ShowBalloon("Windows keeps WinDock from starting", "Switch WinDock on in the list that opens now.");
+                Process.Start(new ProcessStartInfo("ms-settings:startupapps") { UseShellExecute = true });
+            }
+            else ShowBalloon("Start with Windows", state == StartupState.On ? "WinDock now starts when you sign in." : "WinDock no longer starts by itself.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or System.ComponentModel.Win32Exception)
+        {
+            MessageBox.Show("Could not change the startup setting.\n\n" + ex.Message, "WinDock", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private void ConfigureServerPort()

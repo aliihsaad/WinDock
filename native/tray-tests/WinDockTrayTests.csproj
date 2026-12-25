@@ -9,5 +9,6 @@
     <Compile Include="../tray/RestartPolicy.cs" Link="RestartPolicy.cs" />
     <Compile Include="../tray/CrashReason.cs" Link="CrashReason.cs" />
     <Compile Include="../tray/LogFile.cs" Link="LogFile.cs" />
+    <Compile Include="../tray/StartupSetting.cs" Link="StartupSetting.cs" />
   </ItemGroup>
 </Project>

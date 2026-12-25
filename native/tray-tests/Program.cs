@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using WinDock.Tray;
 
 var checks = 0;
@@ -89,6 +90,51 @@ void Same<T>(T actual, T expected, string message) =>
     Same(LogFile.Clean("PIN 482913 and 482913."), "PIN <number> and <number>.", "pairing codes");
     Same(LogFile.Clean("port 28620, code 0x80070005, exit 3221225786"), "port 28620, code 0x80070005, exit 3221225786", "ports and error codes stay readable");
     Same(LogFile.Clean("open http://127.0.0.1:8620/pair?x=1 now"), "open <link> now", "links");
+}
+
+// ---- start with Windows -----------------------------------------------------
+{
+    // A throwaway key, never the real startup entries.
+    var testKey = @"Software\WinDockTests-" + Guid.NewGuid().ToString("N");
+    var run = testKey + @"\Run";
+    var approved = testKey + @"\Approved";
+    var executable = Environment.ProcessPath!;
+    try
+    {
+        object? Entry() { using var key = Registry.CurrentUser.OpenSubKey(run); return key?.GetValue("WinDock"); }
+        void Set(string path, object value) { using var key = Registry.CurrentUser.CreateSubKey(path); key.SetValue("WinDock", value); }
+        var setting = new StartupSetting(executable, run, approved);
+
+        Same(setting.State, StartupState.Off, "nothing set yet");
+        setting.Disable();
+        Same(setting.State, StartupState.Off, "switching off twice is harmless");
+        setting.Enable();
+        Same(setting.State, StartupState.On, "switched on");
+        Same(Entry(), $"\"{executable}\"", "the same entry as the installer writes, with quotes");
+        setting.Disable();
+        Same(Entry(), null, "switched off removes the entry");
+
+        // The first byte is how Windows' own Startup page stores its switch.
+        setting.Enable();
+        Set(approved, new byte[] { 3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8 });
+        Same(setting.State, StartupState.BlockedByWindows, "switched off in Windows' settings");
+        setting.Enable();
+        Same(setting.State, StartupState.BlockedByWindows, "WinDock does not override that choice");
+        Set(approved, new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+        Same(setting.State, StartupState.On, "switched on again in Windows' settings");
+        Set(approved, "unexpected");
+        Same(setting.State, StartupState.On, "an unknown format does not block");
+
+        Set(run, @"""C:\deleted\WinDockTray.exe""");
+        Same(setting.State, StartupState.Off, "an entry for a deleted copy starts nothing");
+        setting.Enable();
+        Same(setting.State, StartupState.On, "a click repairs it");
+        Set(run, executable + " --option");
+        Same(setting.State, StartupState.On, "an entry without quotes and with options");
+        Set(run, 5);
+        Same(setting.State, StartupState.Off, "an entry of the wrong type");
+    }
+    finally { Registry.CurrentUser.DeleteSubKeyTree(testKey, throwOnMissingSubKey: false); }
 }
 
 Console.WriteLine($"TRAY TESTS OK: {checks} assertions");

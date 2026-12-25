@@ -77,10 +77,13 @@ export function parseReply(message) {
 export function startDiscovery({ port = DISCOVERY_PORT, endpoint, secureEndpoint = null, managedEndpoint = null, hostId = "", socket } = {}) {
   const sock = socket || createSocket({ type: "udp4", reuseAddr: true });
 
+  // The address can change while the host runs, so each endpoint may be a function.
+  const current = (value) => (typeof value === "function" ? value() : value);
   sock.on("message", (msg, rinfo) => {
-    const reply = msg.length <= MAX_PROBE_BYTES && msg.toString("utf8").trim() === MANAGED_PROBE && managedEndpoint
-      ? `${MANAGED_REPLY_PREFIX}${JSON.stringify({ endpoint: managedEndpoint, hostId })}`
-      : replyFor(msg, typeof endpoint === "function" ? endpoint() : endpoint, secureEndpoint);
+    const managed = current(managedEndpoint);
+    const reply = msg.length <= MAX_PROBE_BYTES && msg.toString("utf8").trim() === MANAGED_PROBE && managed
+      ? `${MANAGED_REPLY_PREFIX}${JSON.stringify({ endpoint: managed, hostId })}`
+      : replyFor(msg, current(endpoint), current(secureEndpoint));
     if (!reply) return;
     sock.send(reply, rinfo.port, rinfo.address, () => {});
   });
