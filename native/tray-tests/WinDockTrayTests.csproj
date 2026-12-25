@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../tray/RestartPolicy.cs" Link="RestartPolicy.cs" />
+    <Compile Include="../tray/CrashReason.cs" Link="CrashReason.cs" />
+    <Compile Include="../tray/LogFile.cs" Link="LogFile.cs" />
+  </ItemGroup>
+</Project>

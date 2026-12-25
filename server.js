@@ -31,6 +31,7 @@ import { createHash } from "node:crypto";
 import { validateSignature } from "./src/input.js";
 import { createIconCache, iconType, FALLBACK_ICON } from "./src/icons.js";
 import { startDiscovery, primaryAddress, DISCOVERY_PORT } from "./src/discovery.js";
+import { createDiagnostics, installCrashLog } from "./src/diagnostics.js";
 import {
   newPin,
   isValidPinShape,
@@ -152,6 +153,7 @@ export async function createApp({
   managed = null,
   identity = null,
   transfers: suppliedTransfers = null,
+  diagnostics = createDiagnostics(),
 } = {}) {
   if (!isValidPinShape(pin)) throw new Error("Pairing PIN must contain exactly six ASCII digits.");
   if (!isValidPinShape(securePin)) throw new Error("Secure pairing PIN must contain exactly six ASCII digits.");
@@ -208,7 +210,7 @@ export async function createApp({
 
   async function dockState() {
     // A failed check does not mean that every app was closed, so keep the last known list.
-    const running = await runningApps().catch(() => lastRunning);
+    const running = await runningApps().catch((error) => { diagnostics.failure("app check", error); return lastRunning; });
     // The dock comes last: a layout saved during a slow check must not be sent in its old form.
     const config = await configStore.load();
     const runningIds = new Set(running.map((r) => r.id));
@@ -523,12 +525,14 @@ export async function createApp({
 
       if (path === "/api/levels" && req.method === "GET") {
         // Optional: without it the sliders start empty and still set a level.
-        const levels = typeof provider.levels === "function" ? await provider.levels().catch(() => null) : null;
+        const levels = typeof provider.levels === "function"
+          ? await provider.levels().catch((error) => { diagnostics.failure("level check", error); return null; }) : null;
         return sendJson(res, 200, { volume: levels?.volume ?? null, brightness: levels?.brightness ?? null });
       }
 
       if (path === "/api/nowplaying" && req.method === "GET") {
-        return sendJson(res, 200, { nowPlaying: await provider.nowPlaying().catch(() => null) });
+        const nowPlaying = await provider.nowPlaying().catch((error) => { diagnostics.failure("music check", error); return null; });
+        return sendJson(res, 200, { nowPlaying });
       }
 
       if (path === "/api/capture" && req.method === "GET") {
@@ -563,6 +567,11 @@ export async function createApp({
       return sendJson(res, 404, { error: "not found" });
     } catch (err) {
       const status = err?.status || 500;
+      // The phone gets no details, so the PC's log must name the reason.
+      if (status >= 500 || err?.cause) {
+        const action = path.startsWith("/api/") ? path.split("/").slice(0, 4).join("/").replace(/[a-f0-9]{32}/, "<id>") : "a page";
+        diagnostics.failure(`${req.method} ${action}`, err);
+      }
       sendJson(res, status, { error: status === 500 ? "internal error" : err.message });
     }
   };
@@ -653,7 +662,10 @@ export function readyMessage({ endpoint, secureEndpoint, pairUrl, state, provide
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
 if (isMain) {
-  start()
+  // The Windows tray keeps a log file. Everywhere else the output stays as it was.
+  const tray = process.env.WINDOCK_TRAY === "1";
+  if (tray) installCrashLog();
+  start(tray ? { diagnostics: createDiagnostics({ write: (line) => process.stderr.write(`${line}\n`) }) } : {})
     .then((host) => {
       process.stdout.write(readyMessage(host));
     })
