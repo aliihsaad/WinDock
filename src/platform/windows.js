@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createWindowsCapture } from "./capture.js";
 import { createWindowsInput } from "./input.js";
+import { createMediaWatch } from "./media-watch.js";
 import { createClipboardHistory } from "./clipboard.js";
 import { folderApp } from "../folders.js";
 import { linkApp } from "../links.js";
@@ -241,12 +242,18 @@ export function unmappedVerbs() {
  * @param {object} opts
  * @param {(file:string,args:string[])=>Promise<{stdout:string}>} opts.exec
  * @param {string} [opts.helperPath] path to WinDockHelper.exe
+ * @param {typeof import("node:child_process").spawn} [opts.mediaSpawn] keep one music helper running; without it every check starts one
  */
-export function createWindowsProvider({ exec, helperPath = process.env.WINDOCK_HELPER || fileURLToPath(new URL("../../WinDockHelper.exe", import.meta.url)) } = {}) {
+export function createWindowsProvider({ exec, helperPath = process.env.WINDOCK_HELPER || fileURLToPath(new URL("../../WinDockHelper.exe", import.meta.url)), mediaSpawn = null } = {}) {
   if (typeof exec !== "function") throw new Error("windows provider requires exec");
 
   const ps = (script) => exec(POWERSHELL, [...PS_FLAGS, script]);
   const helper = (args) => exec(helperPath, args);
+  const checkMedia = async () => (await helper(["nowplaying"])).stdout;
+  const media = mediaSpawn ? createMediaWatch({
+    start: () => mediaSpawn(helperPath, ["media-watch"], { windowsHide: true, shell: false, stdio: ["pipe", "pipe", "pipe"] }),
+    fallback: checkMedia,
+  }) : undefined;
   // DDC/CI monitor firmware can reject overlapping requests.
   let brightnessQueue = Promise.resolve();
   let pickingFolder = false;
@@ -254,6 +261,7 @@ export function createWindowsProvider({ exec, helperPath = process.env.WINDOCK_H
   return {
     id: "windows",
     displayName: "Windows",
+    media,
     capture: createWindowsCapture({ helperPath }),
     input: createWindowsInput({ helperPath }),
     clipboard: createClipboardHistory({ platform: "windows", helperPath }),
@@ -378,8 +386,7 @@ export function createWindowsProvider({ exec, helperPath = process.env.WINDOCK_H
     },
 
     async nowPlaying() {
-      const { stdout } = await helper(["nowplaying"]);
-      const [row] = jsonArray(stdout);
+      const [row] = jsonArray(media ? await media.read() : await checkMedia());
       if (!row) return null;
       const title = typeof row.title === "string" ? row.title.trim() : "";
       if (!title) return null;

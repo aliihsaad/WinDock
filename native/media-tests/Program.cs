@@ -33,3 +33,75 @@ foreach (var (width, height) in new[] { (640, 640), (640, 360), (180, 480), (32,
     Check(MediaArtwork.Encode(source) == artwork, "unchanged artwork is stable across polling");
 }
 Console.WriteLine($"MEDIA ARTWORK TESTS OK: {checks} assertions");
+
+// ---- the lasting music check: prints a line only when something changed ----
+checks = 0;
+{
+    using var watch = new Watch();
+    Check(watch.Next() == "one", "the current song comes at once");
+    watch.Song = "two";
+    Check(watch.Next(50) is null, "nothing is read without a reason");
+    watch.Changed.Set();
+    Check(watch.Next() == "two", "a reported change is printed");
+    watch.Changed.Set();
+    Check(watch.Next() == "", "a report without a change only shows that the helper is alive");
+    var reads = watch.Reads;
+    for (var i = 0; i < 20; i++) { watch.Changed.Set(); Thread.Yield(); }
+    watch.Next();
+    Check(watch.Reads - reads <= 3, $"a burst of reports is read together, not {watch.Reads - reads} times");
+    watch.End.Set();
+    Check(watch.Finished(), "it ends when WinDock closes the input");
+}
+{
+    using var watch = new Watch(refreshMs: 40);
+    Check(watch.Next() == "one" && watch.Next() == "" && watch.Next() == "", "a sign of life comes regularly");
+    watch.Song = "missed";
+    var line = watch.Next();
+    Check((line == "" ? watch.Next() : line) == "missed", "a change that Windows did not report is found anyway");
+}
+{
+    using var watch = new Watch(refreshMs: 40);
+    watch.Next();
+    watch.Failures = 2; watch.Song = "after a hiccup";
+    string? line; do line = watch.Next(); while (line == "");
+    Check(line == "after a hiccup" && !watch.Finished(30), "two failed reads in a row are survived");
+    watch.Failures = 100;
+    Check(watch.Finished() && watch.Error is InvalidOperationException, "lasting failure ends the helper, so WinDock can use the old check");
+}
+{
+    using var watch = new Watch(failures: 100);
+    Thread.Sleep(5); watch.End.Set();
+    Check(watch.Finished(), "it also ends between failed reads");
+}
+Console.WriteLine($"MEDIA WATCH TESTS OK: {checks} assertions");
+
+internal sealed class Watch : IDisposable
+{
+    internal readonly AutoResetEvent Changed = new(false);
+    internal readonly ManualResetEvent End = new(false);
+    internal volatile string Song = "one";
+    internal volatile int Failures, Reads;
+    internal Exception? Error;
+    private readonly System.Collections.Concurrent.BlockingCollection<string> _lines = [];
+    private readonly Thread _thread;
+
+    internal Watch(int refreshMs = 60_000, int failures = 0)
+    {
+        Failures = failures;
+        _thread = new Thread(() =>
+        {
+            try { MediaWatch.Follow(Read, _lines.Add, Changed, End, TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(refreshMs), TimeSpan.FromMilliseconds(10)); }
+            catch (Exception ex) { Error = ex; }
+        });
+        _thread.Start();
+    }
+    private string Read()
+    {
+        Reads++;
+        if (Failures > 0) { Failures--; throw new InvalidOperationException("media service"); }
+        return Song;
+    }
+    internal string? Next(int ms = 5000) => _lines.TryTake(out var line, ms) ? line : null;
+    internal bool Finished(int ms = 5000) => _thread.Join(ms);
+    public void Dispose() { End.Set(); _thread.Join(5000); }
+}

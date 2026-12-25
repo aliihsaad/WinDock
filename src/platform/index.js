@@ -6,7 +6,7 @@
  * path cannot introduce a second command.
  */
 
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { platform } from "node:os";
 import { contractViolations } from "./contract.js";
 import { createWindowsProvider } from "./windows.js";
@@ -53,7 +53,9 @@ export const PROVIDERS = Object.freeze({
  * provider that does not satisfy the contract, so a broken provider fails at
  * boot rather than on the first tap from a phone.
  */
-export function createProvider({ os = platform(), exec = createExec(), ...rest } = {}) {
+export function createProvider({ os = platform(), exec, ...rest } = {}) {
+  // Only the real host keeps helpers running; a caller with its own exec sees every call.
+  if (!exec) { exec = createExec(); rest = { mediaSpawn: spawn, ...rest }; }
   const factory = PROVIDERS[os];
   if (!factory) {
     const supported = Object.keys(PROVIDERS).join(", ");

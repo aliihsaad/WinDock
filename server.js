@@ -601,7 +601,7 @@ export async function createApp({
     }), 6 * 60 * 60000);
     renewalTimer.unref();
   }
-  server.on("close", () => { transferPromise?.then(t=>t.close()).catch(()=>{}); clearInterval(renewalTimer); managedServer?.close(); provider.capture?.dispose().catch(() => {}); provider.input?.dispose(); });
+  server.on("close", () => { transferPromise?.then(t=>t.close()).catch(()=>{}); clearInterval(renewalTimer); managedServer?.close(); provider.capture?.dispose().catch(() => {}); provider.input?.dispose(); provider.media?.dispose(); });
   return { server, secureServer, managedServer, managed, hub, inputHub, provider, configStore, dockState, state, sessions, secureSessions, lockout };
 }
 
