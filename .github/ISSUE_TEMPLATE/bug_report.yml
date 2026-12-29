@@ -25,7 +25,7 @@ body:
     attributes:
       label: Phone
       description: Model, Android version and the WinDock version on the phone
-      placeholder: Pixel 9, Android 16, WinDock 0.3.3
+      placeholder: Pixel 9, Android 16, WinDock 0.3.4
   - type: checkboxes
     id: private
     attributes:

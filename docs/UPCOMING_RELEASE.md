@@ -1,18 +1,17 @@
-# WinDock 0.3.3 — release overview
+# WinDock 0.3.4 — release overview
 
-A reliability release: running apps come to the front, closed apps reopen, no
-temporary DLL for antivirus software to report, laptop brightness without false
-errors, a dock backup, and startup that recovers after a crash. See
-[the changelog](../CHANGELOG.md) and
-[PR #64](https://github.com/aliihsaad/WinDock/pull/64). Package details are in
-[GITHUB_RELEASE_0.3.3.md](GITHUB_RELEASE_0.3.3.md).
+WinDock runs by itself on Windows: it can start with Windows, restarts its server after
+a crash, copies diagnostics for a bug report, and checks for the current song with one
+lasting helper. The Android app no longer leaves the space at the screen edges twice.
+See [the changelog](../CHANGELOG.md) and
+[PR #67](https://github.com/aliihsaad/WinDock/pull/67).
 
-On December 24, 2026, the user confirmed on their physical Android phone that a
-running app comes to the front and that a closed app reopens, using a Windows test
-build of this branch. Issues #52 (laptop brightness) and #63 (Bitdefender) stay open
-until their reporters confirm the fixes.
+On December 29, 2026, the user confirmed on their physical Android tablet and phone that
+the quick controls island touches the top edge, using a test build of the Android app.
+Issue #52 (laptop brightness) and issue #66 (firewall help) stay open until their
+reporters confirm. Issue #63 (Bitdefender) was confirmed with 0.3.3 and is closed.
 
-Version 0.3.3 uses Android version code 13 with the established GitHub signing
+Version 0.3.4 uses Android version code 14 with the established GitHub signing
 certificate. Windows, Android and Linux packages must carry the same release
 version. Existing unsigned Windows and GitHub Android signing policies continue.
 

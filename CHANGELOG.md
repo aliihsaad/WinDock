@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Native iPhone companion source and simulator checks remain in development;
+  no installable iPhone release is included.
+
+## 0.3.4 — December 29, 2026
+
 - Windows: **Start with Windows** in the tray menu. Updates keep the setting; before,
   installing an update could switch it off. If Wi-Fi connects later than WinDock,
   WinDock now notices and shows the right address.
@@ -20,8 +25,7 @@
   although phones connected by address or PIN need it (#66).
 - Security: update the `ws` connection library to 8.23.4, which fixes five known
   denial-of-service flaws.
-- Native iPhone companion source and simulator checks remain in development;
-  no installable iPhone release is included.
+- Android version code 14 keeps the established GitHub signing identity.
 
 ## 0.3.3 — December 24, 2026
 
