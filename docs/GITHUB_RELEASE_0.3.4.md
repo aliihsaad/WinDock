@@ -54,9 +54,12 @@ local build with the existing certificate, not the disposable CI debug APK.
 
 ## Publication
 
-Upload the assets as a draft first, merge once the required PR checks pass, then publish
-the release right away: the merge puts the new download feed live. Verify public asset
-hashes and the live feed afterwards.
+1. Upload the assets as a draft.
+2. Once the required PR checks pass, publish the release on the PR's head commit and
+   verify the public asset hashes. The website still links to 0.3.3 at this point.
+3. Merge the PR with a merge commit, so the tagged commit is part of `main`. The merge
+   puts the new download feed and website live.
+4. Verify the live feed and website.
 
 Windows remains unsigned. Android retains its existing debug signing identity.
 No installable iPhone release is included.
