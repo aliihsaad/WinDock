@@ -57,12 +57,17 @@ try {
     $update = @($arguments | Where-Object { $_ -notlike '/TASKS=*' })
     $entry = '"' + (Join-Path $installRoot 'WinDockTray.exe') + '"'
     function Read-StartupEntry { (Get-ItemProperty -LiteralPath $runKey -Name 'WinDock' -ErrorAction SilentlyContinue).WinDock }
+    function Set-StartupEntry {
+        # A fresh Windows account has no Run key yet. Never use -Force on an existing one: that empties it.
+        if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }
+        New-ItemProperty -LiteralPath $runKey -Name 'WinDock' -Value $entry -Force | Out-Null
+    }
     function Install-Update {
         $process = Start-Process -FilePath $setupPath -ArgumentList $update -WindowStyle Hidden -Wait -PassThru
         if ($process.ExitCode -ne 0) { throw "Update failed: $($process.ExitCode)" }
     }
     if (Read-StartupEntry) { throw 'The first installation must not switch on Start with Windows.' }
-    New-ItemProperty -LiteralPath $runKey -Name 'WinDock' -Value $entry -Force | Out-Null
+    Set-StartupEntry
     Install-Update
     if ((Read-StartupEntry) -ne $entry) { throw 'An update switched off Start with Windows.' }
     Remove-ItemProperty -LiteralPath $runKey -Name 'WinDock'
@@ -70,7 +75,7 @@ try {
     if (Read-StartupEntry) { throw 'An update switched Start with Windows on again.' }
     Write-Output 'PASS updates keep the Start with Windows setting, on and off.'
     # Leftovers that uninstalling must remove: the entry made by the tray, and the log.
-    New-ItemProperty -LiteralPath $runKey -Name 'WinDock' -Value $entry -Force | Out-Null
+    Set-StartupEntry
     if (-not (Test-Path -LiteralPath $logFolder)) {
         New-Item -ItemType Directory -Path $logFolder -Force | Out-Null
         [IO.File]::WriteAllText((Join-Path $logFolder 'windock.log'), 'log sentinel')
