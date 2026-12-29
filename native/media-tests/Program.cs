@@ -104,8 +104,9 @@ internal sealed class Watch : IDisposable
     /// <summary>The next song, past the signs of life that are already waiting.</summary>
     internal string? NextSong(int ms = 5000)
     {
-        for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.ElapsedMilliseconds < ms;)
-            if (Next(ms) is var line && line != "") return line;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (ms - (int)clock.ElapsedMilliseconds is > 0 and var left)
+            if (Next(left) is var line && line != "") return line;
         return null;
     }
     internal bool Finished(int ms = 5000) => _thread.Join(ms);
