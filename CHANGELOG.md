@@ -12,6 +12,8 @@
   when WinDock is uninstalled. Nothing is sent anywhere.
 - Windows: an open dock no longer starts a program every two seconds to ask for the
   current song. One helper stays open and waits for changes.
+- Connection help: say which phones need which port. Port 8620 was called optional,
+  although phones connected by address or PIN need it (#66).
 - Security: update the `ws` connection library to 8.23.4, which fixes five known
   denial-of-service flaws.
 - Native iPhone companion source and simulator checks remain in development;

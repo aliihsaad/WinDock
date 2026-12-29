@@ -292,8 +292,8 @@ export async function createApp({
       if (path === "/api/pairing/network" && req.method === "GET") {
         if (!local || !sameOrigin(req)) return sendJson(res, 403, { error: "Open connection checks on the computer itself." });
         const ports = [
-          { port: managedServer?.address()?.port, protocol: "tcp", label: "Secure phone connection" },
-          { port: server.address()?.port, protocol: "tcp", label: "Browser and older clients (optional)" },
+          { port: managedServer?.address()?.port, protocol: "tcp", label: "Phones paired with the QR code" },
+          { port: server.address()?.port, protocol: "tcp", label: "Browsers and phones connected by address or PIN" },
           { port: secureServer?.address()?.port, protocol: "tcp", label: "Externally configured HTTPS (optional)" },
           { port: state.discoveryPort || DISCOVERY_PORT, protocol: "udp", label: "Nearby PC discovery" },
         ].filter(item => Number.isInteger(item.port));

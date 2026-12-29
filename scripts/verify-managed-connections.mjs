@@ -56,6 +56,10 @@ try {
   check((await call(app, "/pair", { plain: true })).status === 200, "local pairing page is available");
   const network = await call(app, "/api/pairing/network", { plain: true });
   check(network.status === 200 && JSON.parse(network.data).ports.some(p => p.port === app.managedServer.address().port), "network guidance uses the actual listener, not a default port");
+  // #66: a phone connected by address or PIN needs the plain port, so the help must not call it optional.
+  const labelOf = (port) => JSON.parse(network.data).ports.find((entry) => entry.port === port)?.label;
+  check(labelOf(app.managedServer.address().port) === "Phones paired with the QR code", "the help says which phones use the secure port");
+  check(labelOf(app.server.address().port) === "Browsers and phones connected by address or PIN", "and which ones use the plain port");
   check(!network.data.includes(manager.publicCa) && !network.data.includes('PRIVATE KEY'), "network guidance contains no trust material");
   check((await call(app, "/api/pairing/network", { plain: true, headers: { origin: "https://attacker.invalid" } })).status === 403, "network guidance blocks cross-origin access");
   check((await call(app, "/api/pairing/network")).status === 403, "network guidance is not exposed over paired phone HTTPS");
