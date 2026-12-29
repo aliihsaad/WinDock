@@ -9,5 +9,7 @@
   <ItemGroup>
     <Using Include="System.IO" />
     <Compile Include="../win/MediaArtwork.cs" Link="MediaArtwork.cs" />
+    <Compile Include="../win/MediaSession.cs" Link="MediaSession.cs" />
+    <Compile Include="../win/MediaWatch.cs" Link="MediaWatch.cs" />
   </ItemGroup>
 </Project>

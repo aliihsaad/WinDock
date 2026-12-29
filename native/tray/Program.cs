@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Net.Http;
+using Microsoft.Win32;
 
 namespace WinDock.Tray;
 
@@ -12,7 +13,9 @@ internal static class Program
     private static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        var smoke = args.Contains("--smoke-test");
+        // --smoke-restart also ends the server once and waits until it is back.
+        var smokeRestart = args.Contains("--smoke-restart");
+        var smoke = smokeRestart || args.Contains("--smoke-test");
         using var instance = new Mutex(true, smoke ? null : @"Local\WinDock.Tray", out var firstInstance);
         if (!firstInstance)
         {
@@ -20,7 +23,7 @@ internal static class Program
                 "WinDock", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 0;
         }
-        using var app = new TrayApp(smoke);
+        using var app = new TrayApp(smoke, smokeRestart);
         Application.Run(app);
         return Environment.ExitCode;
     }
@@ -40,7 +43,13 @@ internal sealed partial class TrayApp : ApplicationContext
     private string? _securePin;
     private string? _pairUrl;
     private string _pin = "----";
-    private string _lastError = "";
+    private CrashReason _crashReason = new();
+    private readonly RestartPolicy _restarts = new();
+    private readonly System.Windows.Forms.Timer _restartTimer = new();
+    private readonly LogFile _log;
+    private readonly StartupSetting _startup = new(Environment.ProcessPath ?? Application.ExecutablePath);
+    private bool _restarted;
+    private DateTime _signingOut = DateTime.MinValue;
     private string _portNotice = "";
     private readonly HttpClient _captureHttp = new() { Timeout = TimeSpan.FromSeconds(35) };
     private readonly System.Windows.Forms.Timer _captureTimer = new() { Interval = 2000 };
@@ -63,13 +72,18 @@ internal sealed partial class TrayApp : ApplicationContext
     private Button? _connectionUpdates;
     private Label? _connectionDetails;
 
+    // The build may add "+commit" to the version.
+    private static string Version => Application.ProductVersion.Split('+')[0];
+
     [GeneratedRegex(@"open:\s*(\S+)")] private static partial Regex EndpointLine();
     [GeneratedRegex(@"PIN:\s*(\d{4,8})")] private static partial Regex PinLine();
     [GeneratedRegex(@"note:\s*(.+)")] private static partial Regex NoteLine();
 
-    public TrayApp(bool smoke)
+    public TrayApp(bool smoke, bool smokeRestart = false)
     {
         _smoke = smoke;
+        _log = new LogFile(smoke ? null : LogFile.DefaultPath);
+        _log.Write($"WinDock {Version} opened");
         _ = _dispatcher.Handle;
         _trayImage = LoadTrayIcon();
         _icon = new NotifyIcon
@@ -94,10 +108,14 @@ internal sealed partial class TrayApp : ApplicationContext
         captures.DropDownItems.Add("Signatures", null, (_, _) => OpenCaptures(false, true));
         _icon.ContextMenuStrip.Items.Add(captures);
         _icon.ContextMenuStrip.Items.Add(new ToolStripSeparator());
+        var startup = new ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStartup());
+        _icon.ContextMenuStrip.Opening += (_, _) => startup.Checked = ReadStartup() == StartupState.On;
+        _icon.ContextMenuStrip.Items.Add(startup);
         _checkUpdates = new ToolStripMenuItem("Check for updates…", null, async (_, _) => await CheckUpdates(true));
         _downloadUpdate = new ToolStripMenuItem("Download update…", null, (_, _) => OpenRelease(_availableUpdate?.ReleasePage)) { Visible = false };
         _icon.ContextMenuStrip.Items.Add(_checkUpdates);
         _icon.ContextMenuStrip.Items.Add(_downloadUpdate);
+        _icon.ContextMenuStrip.Items.Add("Copy diagnostics", null, async (_, _) => await CopyDiagnostics());
         _icon.ContextMenuStrip.Items.Add("Quit WinDock", null, async (_, _) => { if (await StopRecording()) ExitThread(); });
         _icon.DoubleClick += (_, _) => ShowInfo();
         _icon.BalloonTipClicked += (_, _) => { if (_balloonFiles) OpenTransfers(); else if (_balloonRelease is { } page) OpenRelease(page); };
@@ -105,16 +123,23 @@ internal sealed partial class TrayApp : ApplicationContext
         _captureTimer.Tick += async (_, _) => await CheckCapture();
         _captureTimer.Tick += async (_, _) => await CheckTransfers();
         if (!smoke) _captureTimer.Start();
+        _restartTimer.Tick += (_, _) => Restart();
+        SystemEvents.SessionEnding += OnSessionEnding;
 
         if (smoke)
         {
-            var deadline = DateTime.UtcNow.AddSeconds(20);
+            var deadline = DateTime.UtcNow.AddSeconds(smokeRestart ? 30 : 20);
+            var crashPending = smokeRestart;
+            Process? crashed = null;
             _smokeTimer = new System.Windows.Forms.Timer { Interval = 200 };
             _smokeTimer.Tick += (_, _) =>
             {
-                if (_pin != "----" && _endpoint.StartsWith("http://") && _server is { HasExited: false })
+                // A killed process needs a moment to end, and must not count as its own successor.
+                if (_pin != "----" && _endpoint.StartsWith("http://") && _server is { HasExited: false } && _server != crashed)
                 {
-                    Console.WriteLine("TRAY OK: server started, URL and PIN received");
+                    if (crashPending) { crashPending = false; crashed = _server; _server.Kill(); return; }
+                    Console.WriteLine(smokeRestart ? "TRAY OK: server restarted after a crash, URL and PIN received"
+                        : "TRAY OK: server started, URL and PIN received");
                     ExitThread();
                 }
                 else if (DateTime.UtcNow >= deadline)
@@ -148,7 +173,7 @@ internal sealed partial class TrayApp : ApplicationContext
         _pairingWindow?.Close();
         _server?.Dispose();
         _server = null;
-        _lastError = "";
+        _crashReason = new CrashReason();
         _portNotice = "";
         _endpoint = "starting…";
         _secureEndpoint = null;
@@ -167,22 +192,30 @@ internal sealed partial class TrayApp : ApplicationContext
             RedirectStandardError = true,
             WorkingDirectory = root,
         };
+        psi.Environment["WINDOCK_TRAY"] = "1"; // Asks the server for log lines and address changes.
         try { ServerPortSettings.Load(ServerPortSettings.SettingsPath)?.Apply(psi); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
         { OnUi(() => Fail("Could not read the server port setting: " + ex.Message)); return; }
         psi.ArgumentList.Add(Path.Combine(root, "server.js"));
         var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        var reason = _crashReason;
         _server = proc;
         proc.OutputDataReceived += (_, e) => OnUi(() => { if (_server == proc) ReadBanner(e.Data); });
-        proc.ErrorDataReceived += (_, e) => { if (_server == proc && e.Data is not null) _lastError = e.Data; };
+        proc.ErrorDataReceived += (_, e) => {
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+            lock (reason) reason.Add(e.Data);
+            _log.Write(e.Data.StartsWith("log: ", StringComparison.Ordinal) ? e.Data[5..] : e.Data);
+        };
         proc.Exited += (_, _) => {
             // Wait for redirected stderr to drain before showing the failure reason.
             _ = Task.Run(() => {
                 try
                 {
                     proc.WaitForExit();
-                    var message = $"Server exited with code {proc.ExitCode}. {_lastError}";
-                    OnUi(() => { if (_server == proc) Fail(message); });
+                    var code = proc.ExitCode;
+                    string text;
+                    lock (reason) text = reason.Text;
+                    OnUi(() => { if (_server == proc) ServerStopped(code, text); });
                 }
                 catch (InvalidOperationException) { /* disposed during shutdown */ }
             });
@@ -196,11 +229,44 @@ internal sealed partial class TrayApp : ApplicationContext
         catch (Exception ex) { OnUi(() => Fail(ex.Message)); }
     }
 
-    private void Fail(string message)
+    private void OnSessionEnding(object? sender, SessionEndingEventArgs e) => _signingOut = DateTime.UtcNow;
+
+    private void ServerStopped(int exitCode, string reason)
+    {
+        var wasReady = _pin != "----";
+        // The exit code of a killed process is a large negative number; users know the hexadecimal form.
+        var code = exitCode is >= 0 and < 1000 ? exitCode.ToString() : $"0x{exitCode:X8}";
+        _log.Write($"server stopped with code {code}{(reason.Length > 0 ? ": " + reason : "")}");
+        var wait = RestartPolicy.SignOutWait(DateTime.UtcNow, _signingOut) ?? _restarts.OnExit(DateTime.UtcNow, wasReady);
+        if (wait is not { } delay)
+        {
+            Fail($"{(wasReady ? "The server stopped several times." : "The server could not start.")} {(reason.Length > 0 ? reason : $"Exit code {code}.")}");
+            return;
+        }
+        _log.Write($"restarting in {delay.TotalSeconds:0} seconds");
+        ShowNotRunning("restarting…", "WinDock — restarting");
+        RestartIn(delay);
+    }
+
+    private void RestartIn(TimeSpan delay)
+    {
+        _restartTimer.Interval = (int)delay.TotalMilliseconds;
+        _restartTimer.Start();
+    }
+
+    private void Restart()
+    {
+        _restartTimer.Stop();
+        // The sign-out may have begun after this restart was planned.
+        if (RestartPolicy.SignOutWait(DateTime.UtcNow, _signingOut) is { } wait) { RestartIn(wait); return; }
+        _restarted = true;
+        StartServer();
+    }
+
+    private void ShowNotRunning(string endpoint, string iconText)
     {
         _pairingWindow?.Close();
-        if (_smoke) { Environment.ExitCode = 1; Console.Error.WriteLine($"TRAY FAILED: {message}"); ExitThread(); return; }
-        _endpoint = "not running";
+        _endpoint = endpoint;
         _secureEndpoint = null;
         _securePin = null;
         _pairUrl = null;
@@ -208,17 +274,92 @@ internal sealed partial class TrayApp : ApplicationContext
         _portNotice = "";
         _recording = false;
         _stopRecording.Enabled = false;
-        _icon.Text = "WinDock — not running";
+        _icon.Text = iconText;
         _captureTimer.Stop();
         RefreshConnectionInfo();
+    }
+
+    private void Fail(string message)
+    {
+        _pairingWindow?.Close();
+        _log.Write($"stopped trying: {message}");
+        if (_smoke) { Environment.ExitCode = 1; Console.Error.WriteLine($"TRAY FAILED: {message}"); ExitThread(); return; }
+        ShowNotRunning("not running", "WinDock — not running");
         if (MessageBox.Show($"WinDock could not run its server.\n\n{message}\n\nOpen Server port settings? You can also open them later from the tray menu.",
             "WinDock", MessageBoxButtons.YesNo, MessageBoxIcon.Error) == DialogResult.Yes) ConfigureServerPort();
+    }
+
+    /// <summary>For bug reports. The text only goes to the clipboard; the user sees it before sending it.</summary>
+    private async Task CopyDiagnostics()
+    {
+        int? port = null, securePort = null, sessions = null;
+        var server = _endpoint; // "starting…", "restarting…" or "not running"
+        if (Uri.TryCreate(_endpoint, UriKind.Absolute, out var endpoint))
+        {
+            port = endpoint.Port;
+            server = "running, but not answering";
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(3));
+                (securePort, sessions) = Diagnostics.ReadServer(await _captureHttp.GetStringAsync(
+                    $"http://127.0.0.1:{endpoint.Port}/api/pairing/diagnostics", timeout.Token));
+                server = "running";
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { if (_stopping) return; }
+        }
+        var text = Diagnostics.Build(new DiagnosticsInfo(Version, Environment.OSVersion.Version, server, port, securePort, sessions, ReadStartup()), _log.Tail(40));
+        try
+        {
+            // Another program can hold the clipboard for a moment.
+            Clipboard.SetDataObject(text, copy: true, retryTimes: 10, retryDelay: 100);
+            ShowBalloon("Diagnostics copied", "Paste them into your bug report. They contain no PINs, keys or names.");
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            MessageBox.Show("The clipboard is in use by another program. Please try again.", "WinDock", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private StartupState ReadStartup()
+    {
+        try { return _startup.State; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return StartupState.Off; }
+    }
+
+    private void ToggleStartup()
+    {
+        try
+        {
+            var wasOn = _startup.State == StartupState.On;
+            if (wasOn) _startup.Disable();
+            else _startup.Enable();
+            var state = _startup.State;
+            _log.Write($"start with Windows: {state}");
+            if (state == StartupState.BlockedByWindows)
+            {
+                // Somebody switched WinDock off in Windows itself. Only that page may change it.
+                ShowBalloon("Windows keeps WinDock from starting", "Switch WinDock on in the list that opens now.");
+                Process.Start(new ProcessStartInfo("ms-settings:startupapps") { UseShellExecute = true });
+            }
+            else ShowBalloon("Start with Windows", state == StartupState.On ? "WinDock now starts when you sign in." : "WinDock no longer starts by itself.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or System.ComponentModel.Win32Exception)
+        {
+            MessageBox.Show("Could not change the startup setting.\n\n" + ex.Message, "WinDock", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private void ConfigureServerPort()
     {
         if (!ServerPortDialog.Show()) return;
-        if (_server is null || _endpoint == "not running") { StartServer(); return; }
+        if (_server is null || _endpoint == "not running" || _restartTimer.Enabled)
+        {
+            _restartTimer.Stop();
+            _restarts.Reset();
+            StartServer();
+            return;
+        }
         MessageBox.Show("Port setting saved. Quit WinDock from its tray menu and reopen it to apply the change, then find your PC again on the phone.",
             "WinDock", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
@@ -237,11 +378,14 @@ internal sealed partial class TrayApp : ApplicationContext
         if (!pin.Success) return;
         _pin = pin.Groups[1].Value;
         RefreshConnectionInfo();
+        _log.Write($"server ready on port {(Uri.TryCreate(_endpoint, UriKind.Absolute, out var uri) ? uri.Port : 0)}{(_portNotice.Length > 0 ? $" ({_portNotice})" : "")}");
         _icon.Text = "WinDock — running";
         if (!_smoke) _captureTimer.Start();
         if (!_smoke)
         {
-            ShowBalloon("WinDock is running", $"{_endpoint}\nPIN {_pin}");
+            ShowBalloon(_restarted ? "WinDock restarted" : "WinDock is running",
+                _restarted ? $"It had stopped unexpectedly. Phones paired by QR code reconnect by themselves.\nNew PIN {_pin}" : $"{_endpoint}\nPIN {_pin}");
+            _restarted = false;
             if (!_startupCheckScheduled) { _startupCheckScheduled = true; _updateTimer.Start(); }
         }
     }
@@ -473,6 +617,8 @@ internal sealed partial class TrayApp : ApplicationContext
             _connectionWindow?.Close();
             _pairingWindow?.Close();
             _transferWindow?.Close();
+            SystemEvents.SessionEnding -= OnSessionEnding;
+            _restartTimer.Dispose();
             _updateTimer.Dispose();
             _shutdown.Cancel();
             _updateHttp.Dispose();
@@ -494,6 +640,7 @@ internal sealed partial class TrayApp : ApplicationContext
             }
             catch (InvalidOperationException) { /* never started or already exited */ }
             _server?.Dispose();
+            _log.Write("WinDock closed");
             _dispatcher.Dispose();
         }
         base.Dispose(disposing);

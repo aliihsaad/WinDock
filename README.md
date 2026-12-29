@@ -45,8 +45,8 @@ under the MIT license, the listing credits Ali Saad and links to the
 
 | Platform | Availability |
 | --- | --- |
-| Windows 10 / 11, x64 | [Download the installer](https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/WinDockSetup.exe) |
-| Android 7.0+ | [Download the APK](https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/WinDock-android-debug.apk) |
+| Windows 10 / 11, x64 | [Download the installer](https://github.com/aliihsaad/WinDock/releases/download/v0.3.4/WinDockSetup.exe) |
+| Android 7.0+ | [Download the APK](https://github.com/aliihsaad/WinDock/releases/download/v0.3.4/WinDock-android-debug.apk) |
 | Linux (Hyprland), x86-64 | [Arch/Omarchy and Debian/Ubuntu installer preview](#linux-preview) |
 | iOS | Coming soon — [native companion development & GitHub builds](ios/README.md); no installable public release yet. |
 
@@ -63,7 +63,7 @@ under the MIT license, the listing credits Ali Saad and links to the
 The Windows installer is currently unsigned and the Android APK is debug-signed.
 Windows may show a publisher warning. An APK signed with a different key can
 require uninstalling an earlier Android build before installing the new one.
-See the [release notes and checksums](https://github.com/aliihsaad/WinDock/releases/tag/v0.3.3).
+See the [release notes and checksums](https://github.com/aliihsaad/WinDock/releases/tag/v0.3.4).
 
 The Android **Switch PC** picker discovers running WinDock
 hosts and keeps up to eight recently reached addresses. It is available on the
@@ -81,6 +81,9 @@ host-wide pairing pause with **Allow pairing now** in the tray menu.
 Starting with 0.2.1-preview.1, the Windows tray offers **Check for updates** and
 checks at startup. A newer release shows a notification and download menu item;
 installation remains manual. Older installations need one manual upgrade first.
+
+**Start with Windows:** switch it on or off in the tray menu, or in the installer.
+Updates keep your choice. If the server ever crashes, the tray restarts it by itself.
 
 For USB, connect a data-capable cable and enable **USB tethering** on Android.
 Select **Connect by USB → Find USB PC**, then use the saved secure pairing or
@@ -134,7 +137,7 @@ to it, with the touchpad, phone keyboard and signatures.
 ### Install a package (no build tools needed)
 
 Download the package for your **x86-64** machine from the
-[current release](https://github.com/aliihsaad/WinDock/releases/tag/v0.3.3).
+[current release](https://github.com/aliihsaad/WinDock/releases/tag/v0.3.4).
 The Node.js runtime and compiled input helper are included. Your package
 manager installs the desktop dependencies and configures touchpad permissions.
 
@@ -312,12 +315,12 @@ for connection steps and firewall requirements.
 
 ## Current release
 
-[0.3.3](https://github.com/aliihsaad/WinDock/releases/tag/v0.3.3) is a reliability
-update. Running apps come to the front, closed apps reopen, and the dock keeps a
-backup. It also stops creating the temporary DLL that Bitdefender reported. Update
-the PC host to get the fixes; the Android companion is unchanged apart from its
-version number. Android version code 13 keeps the existing signing certificate for
-in-place upgrades.
+[0.3.4](https://github.com/aliihsaad/WinDock/releases/tag/v0.3.4) lets WinDock
+run by itself on Windows: it can start with Windows, restarts its server after a crash,
+and checks for the current song with far less work. **Copy diagnostics** collects what a
+bug report needs. The Android app fixes the quick controls island, which hung below the
+top edge on some devices, so update both apps. Android version code 14 keeps the
+existing signing certificate for in-place upgrades.
 See the [version history](CHANGELOG.md) for changes and upgrade notes.
 
 The Windows installer, Android APK and Linux packages are built from this source.
@@ -389,7 +392,9 @@ More detail: [developer reference](docs/DEVELOPMENT.md) ·
 ## Contributing
 
 [Open an issue](https://github.com/aliihsaad/WinDock/issues) with your Windows
-version or Linux desktop, phone model, reproduction steps, and expected behavior. For changes,
+version or Linux desktop, phone model, reproduction steps, and expected behavior. On
+Windows, **Copy diagnostics** in the tray menu collects the versions, ports and last log
+lines for you to paste; read them before you post. For changes,
 keep the platform-provider boundary intact and run `npm test`; native or Android
 changes also need the relevant platform checks. Never include pairing PINs,
 session cookies, or your personal dock configuration in a report or commit.

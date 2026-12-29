@@ -1,0 +1,35 @@
+name: Something doesn't work
+description: Report a problem with WinDock on your PC or phone
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What did you tap or do, what did you expect, and what happened instead? Screenshots help. Please hide anything private in them.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics from your PC
+      description: |
+        Windows, WinDock 0.3.4 or newer: right-click the WinDock icon next to the clock, choose **Copy diagnostics** and paste here.
+        The text contains versions, ports, the number of secure sessions and the last log lines. It leaves out PINs, keys, file names and your Windows user name.
+        Older version or Linux: please write your WinDock version and your Windows version or Linux desktop.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone
+      description: Model, Android version and the WinDock version on the phone
+      placeholder: Pixel 9, Android 16, WinDock 0.3.4
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: My report contains no pairing PIN or QR code.
+          required: true

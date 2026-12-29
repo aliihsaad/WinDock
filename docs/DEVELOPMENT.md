@@ -23,6 +23,8 @@ small Rust helper for the touchpad, phone keyboard and signatures (see
 | `src/discovery.js` | UDP responder |
 | `src/sync.js` | WebSocket updates |
 | `src/input-hub.js`, `src/input.js` | Exclusive touchpad channel, bounded input/signature validation |
+| `src/platform/media-watch.js` | Bridge to the lasting music helper (Windows), with the single check as fallback |
+| `src/diagnostics.js` | Short failure lines for the tray's log |
 | `src/platform/input.js` | Bridge to the persistent touchpad helper and signature export process (Windows and Linux) |
 | `src/platform/linux-input.js` | Linux input helper path and signature folder |
 | `public/` | Shared dock UI and offline shell |
@@ -326,6 +328,32 @@ Control verbs: `volume-up`, `volume-down`, `volume-set`, `mute-toggle`,
 `media-play-pause`, `media-next`, `media-previous`, `media-stop`, `brightness-set`,
 `lock`, `sleep`, `shutdown`, and `restart`. `volume-set` and `brightness-set`
 take integers from 0 to 100; their tiles are keyed by both verb and value.
+
+## Windows startup, restarts and log
+
+The tray owns the server process. `native/tray/RestartPolicy.cs` decides about restarts
+(after 2, 10 and 30 seconds; a fourth crash within ten minutes stops it) and
+`native/tray/CrashReason.cs` picks the line that explains a crash. A server that never
+became ready is not restarted: a wrong port would only fail again.
+
+`native/tray/StartupSetting.cs` reads and writes the `WinDock` value of the current user's
+`Run` key. Windows' own switch (Settings > Apps > Startup) wins; the tray only opens that page.
+The installer shows the current setting instead of its last choice (`UsePreviousTasks=no`).
+
+The tray starts the server with `WINDOCK_TRAY=1`. Only then does the server print
+`log: ...` lines, end with a readable reason after an unexpected error, and look for a
+changed network address every five seconds. `native/tray/LogFile.cs` keeps at most two files of 1 MB in
+`%LOCALAPPDATA%\WinDock\logs`. Never log PINs, pairing links, keys, clipboard or typed text,
+window titles, file names or music titles; `LogFile.Clean` is a second line of defense, not
+the first. **Copy diagnostics** (`native/tray/Diagnostics.cs`) only fills the clipboard.
+
+`WinDockHelper.exe media-watch` prints the current song as one JSON line at the start and
+after each change, an empty line at least every ten seconds, and ends when its input closes.
+The server starts it with the first question and stops it 30 seconds after the last one.
+
+`dotnet run --project native/tray-tests/WinDockTrayTests.csproj -c Release` and
+`native/media-tests` check these parts. `WinDockTray.exe --smoke-restart` crashes a real
+server once and waits until it is back.
 
 ## Windows update checks
 

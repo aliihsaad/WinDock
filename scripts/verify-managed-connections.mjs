@@ -56,6 +56,10 @@ try {
   check((await call(app, "/pair", { plain: true })).status === 200, "local pairing page is available");
   const network = await call(app, "/api/pairing/network", { plain: true });
   check(network.status === 200 && JSON.parse(network.data).ports.some(p => p.port === app.managedServer.address().port), "network guidance uses the actual listener, not a default port");
+  // #66: a phone connected by address or PIN needs the plain port, so the help must not call it optional.
+  const labelOf = (port) => JSON.parse(network.data).ports.find((entry) => entry.port === port)?.label;
+  check(labelOf(app.managedServer.address().port) === "Phones paired with the QR code", "the help says which phones use the secure port");
+  check(labelOf(app.server.address().port) === "Browsers and phones connected by address or PIN", "and which ones use the plain port");
   check(!network.data.includes(manager.publicCa) && !network.data.includes('PRIVATE KEY'), "network guidance contains no trust material");
   check((await call(app, "/api/pairing/network", { plain: true, headers: { origin: "https://attacker.invalid" } })).status === 403, "network guidance blocks cross-origin access");
   check((await call(app, "/api/pairing/network")).status === 403, "network guidance is not exposed over paired phone HTTPS");
@@ -80,6 +84,10 @@ try {
   const nativePayload = JSON.parse(Buffer.from(nativeInvite.invitation.slice(13), "base64url"));
   check((await call(app, "/api/pairing/claim", { body: { hostId: id, secret: nativePayload.secret } })).status === 200, "native-window code uses the unchanged secure Android claim protocol");
   check((await call(app, "/api/pairing/claim", { body: { hostId: id, secret: nativePayload.secret } })).status === 401, "native-window code remains single-use");
+  const diagnosis = await call(app, "/api/pairing/diagnostics", { plain: true });
+  check(JSON.parse(diagnosis.data).secureSessions === 2, "the PC's diagnostics count the secure sessions");
+  check(!diagnosis.data.includes(token) && !diagnosis.data.includes("PRIVATE"), "diagnostics contain no token or private key");
+  check((await call(app, "/api/pairing/diagnostics", { cookie })).status === 403, "phones cannot read the PC's diagnostics");
   check((await call(app, "/api/state", { cookie })).status === 200, "showing a new code preserves existing paired sessions");
   check((await call(app, "/api/state", { cookie: `windock_session=${token}`, plain: true })).status === 401, "HTTPS token cannot authorize legacy HTTP");
   check(!(await readFile(join(manager.directory, "sessions.json"), "utf8")).includes(token), "desktop persists token hashes, not bearer tokens");

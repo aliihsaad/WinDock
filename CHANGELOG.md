@@ -2,10 +2,30 @@
 
 ## Unreleased
 
-- Security: update the `ws` connection library to 8.23.4, which fixes five known
-  denial-of-service flaws.
 - Native iPhone companion source and simulator checks remain in development;
   no installable iPhone release is included.
+
+## 0.3.4 — December 29, 2026
+
+- Windows: **Start with Windows** in the tray menu. Updates keep the setting; before,
+  installing an update could switch it off. If Wi-Fi connects later than WinDock,
+  WinDock now notices and shows the right address.
+- Windows: if WinDock's server crashes, the tray restarts it after 2, 10 and 30 seconds.
+  After three restarts in ten minutes it stops and says why.
+- Windows: a small log and **Copy diagnostics** in the tray menu for bug reports. The log
+  stays on the PC, never holds PINs, keys, file names or music titles, and is removed
+  when WinDock is uninstalled. Nothing is sent anywhere.
+- Windows: an open dock no longer starts a program every two seconds to ask for the
+  current song. One helper stays open and waits for changes. On our test PC this took
+  about 14% of one processor core before and less than 1% now.
+- Android: the quick controls island touches the top edge again. On devices that reserve
+  space at the top, the app and the page both left that space, so the island hung below
+  the edge. This needs the new Android app.
+- Connection help: say which phones need which port. Port 8620 was called optional,
+  although phones connected by address or PIN need it (#66).
+- Security: update the `ws` connection library to 8.23.4, which fixes five known
+  denial-of-service flaws.
+- Android version code 14 keeps the established GitHub signing identity.
 
 ## 0.3.3 — December 24, 2026
 

@@ -8,10 +8,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createChecker } from "./lib/assert.mjs";
 import { serverPortChoice, listenWithPortFallback } from "../src/server-port.js";
-import { start, readyMessage } from "../server.js";
+import { start, readyMessage, addressMessage } from "../server.js";
 import { createWindowsProvider } from "../src/platform/windows.js";
 import { createConfigStore } from "../src/config.js";
-import { PROBE, parseReply } from "../src/discovery.js";
+import { PROBE, MANAGED_PROBE, MANAGED_REPLY_PREFIX, parseReply } from "../src/discovery.js";
 
 const t = createChecker("server-port");
 for (const value of [undefined, "", "  "]) {
@@ -145,6 +145,61 @@ try {
   }
   await rm(directory, { recursive: true, force: true });
 }
+// WinDock can start with Windows before Wi-Fi is connected. It must notice the network later.
+{
+  const lateDirectory = await mkdtemp(join(tmpdir(), "windock-late-network-"));
+  const messages = [];
+  let network = null, late;
+  const ask = (probe) => new Promise((resolve, reject) => {
+    const client = createSocket("udp4");
+    const finish = (settle, value) => { clearTimeout(timeout); client.close(); settle(value); };
+    const timeout = setTimeout(() => finish(reject, new Error("discovery timed out")), 2000);
+    client.once("message", (message) => finish(resolve, message.toString()));
+    client.send(probe, 41997, "127.0.0.1");
+  });
+  const until = async (check) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 10)); };
+  try {
+    late = await start({
+      port: 0, managedPort: 0, discoveryPort: 41997, pin: "123456",
+      provider: { id: "test", displayName: "Test", listRunningApps: async () => [] },
+      configStore: createConfigStore({ path: join(lateDirectory, "config.json") }),
+      findAddress: () => network, addressCheckMs: 10, onAddressChange: (host) => messages.push(addressMessage(host)),
+    });
+    await late.discovery.ready;
+    t.equal(late.endpoint, `http://localhost:${late.port}`, "without a network the address is local");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    t.equal(messages.length, 0, "nothing is reported while nothing changes");
+
+    network = "192.168.1.20";
+    await until(() => messages.length);
+    t.equal(messages[0], `  open:     http://192.168.1.20:${late.port}\n`, "the tray gets the new address in the form it already reads");
+    t.equal(late.endpoint, `http://192.168.1.20:${late.port}`, "the host knows its new address");
+    t.equal(parseReply(await ask(PROBE)), late.endpoint, "phones that search get the new address");
+    const managed = JSON.parse((await ask(MANAGED_PROBE)).slice(MANAGED_REPLY_PREFIX.length));
+    t.equal(managed.endpoint, `https://192.168.1.20:${late.managedPort}`, "securely paired phones too");
+
+    network = null;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    t.equal(messages.length, 1, "a lost network keeps the last address");
+    network = "192.168.1.21";
+    await until(() => messages.length > 1);
+    t.ok(messages[1].includes("192.168.1.21"), "a second change is reported");
+    network = "192.168.1.20"; // Closing must end the checks.
+  } finally {
+    if (late) {
+      await late.discovery.close(); await late.hub.close(); await late.inputHub.close();
+      await Promise.all([late.server, late.managedServer].filter(Boolean).map((server) => {
+        server.closeAllConnections();
+        return new Promise((resolve) => server.close(resolve));
+      }));
+      const closed = messages.length;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      t.ok(messages.length <= closed, "a closed host no longer looks for addresses");
+    }
+    await rm(lateDirectory, { recursive: true, force: true });
+  }
+}
+
 // Regression: a custom HTTP PORT must never become either HTTPS listener's default.
 // Use temporary identity/config and a mock provider; no installed companion state is read.
 const customDirectory = await mkdtemp(join(tmpdir(), "windock-custom-port-"));

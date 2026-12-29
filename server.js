@@ -31,6 +31,7 @@ import { createHash } from "node:crypto";
 import { validateSignature } from "./src/input.js";
 import { createIconCache, iconType, FALLBACK_ICON } from "./src/icons.js";
 import { startDiscovery, primaryAddress, DISCOVERY_PORT } from "./src/discovery.js";
+import { createDiagnostics, installCrashLog } from "./src/diagnostics.js";
 import {
   newPin,
   isValidPinShape,
@@ -152,6 +153,7 @@ export async function createApp({
   managed = null,
   identity = null,
   transfers: suppliedTransfers = null,
+  diagnostics = createDiagnostics(),
 } = {}) {
   if (!isValidPinShape(pin)) throw new Error("Pairing PIN must contain exactly six ASCII digits.");
   if (!isValidPinShape(securePin)) throw new Error("Secure pairing PIN must contain exactly six ASCII digits.");
@@ -208,7 +210,7 @@ export async function createApp({
 
   async function dockState() {
     // A failed check does not mean that every app was closed, so keep the last known list.
-    const running = await runningApps().catch(() => lastRunning);
+    const running = await runningApps().catch((error) => { diagnostics.failure("app check", error); return lastRunning; });
     // The dock comes last: a layout saved during a slow check must not be sent in its old form.
     const config = await configStore.load();
     const runningIds = new Set(running.map((r) => r.id));
@@ -285,13 +287,13 @@ export async function createApp({
       }
       if (path === "/api/pairing/diagnostics" && req.method === "GET") {
         if (!local || !sameOrigin(req)) return sendJson(res, 403, { error: "Diagnostics are available on the computer." });
-        return sendJson(res, 200, managed ? { ...managed.diagnostics, managedPort: state.managedPort } : { state: "manual HTTPS only" });
+        return sendJson(res, 200, managed ? { ...managed.diagnostics, managedPort: state.managedPort, secureSessions: secureSessions.size } : { state: "manual HTTPS only" });
       }
       if (path === "/api/pairing/network" && req.method === "GET") {
         if (!local || !sameOrigin(req)) return sendJson(res, 403, { error: "Open connection checks on the computer itself." });
         const ports = [
-          { port: managedServer?.address()?.port, protocol: "tcp", label: "Secure phone connection" },
-          { port: server.address()?.port, protocol: "tcp", label: "Browser and older clients (optional)" },
+          { port: managedServer?.address()?.port, protocol: "tcp", label: "Phones paired with the QR code" },
+          { port: server.address()?.port, protocol: "tcp", label: "Browsers and phones connected by address or PIN" },
           { port: secureServer?.address()?.port, protocol: "tcp", label: "Externally configured HTTPS (optional)" },
           { port: state.discoveryPort || DISCOVERY_PORT, protocol: "udp", label: "Nearby PC discovery" },
         ].filter(item => Number.isInteger(item.port));
@@ -523,12 +525,14 @@ export async function createApp({
 
       if (path === "/api/levels" && req.method === "GET") {
         // Optional: without it the sliders start empty and still set a level.
-        const levels = typeof provider.levels === "function" ? await provider.levels().catch(() => null) : null;
+        const levels = typeof provider.levels === "function"
+          ? await provider.levels().catch((error) => { diagnostics.failure("level check", error); return null; }) : null;
         return sendJson(res, 200, { volume: levels?.volume ?? null, brightness: levels?.brightness ?? null });
       }
 
       if (path === "/api/nowplaying" && req.method === "GET") {
-        return sendJson(res, 200, { nowPlaying: await provider.nowPlaying().catch(() => null) });
+        const nowPlaying = await provider.nowPlaying().catch((error) => { diagnostics.failure("music check", error); return null; });
+        return sendJson(res, 200, { nowPlaying });
       }
 
       if (path === "/api/capture" && req.method === "GET") {
@@ -563,6 +567,11 @@ export async function createApp({
       return sendJson(res, 404, { error: "not found" });
     } catch (err) {
       const status = err?.status || 500;
+      // The phone gets no details, so the PC's log must name the reason.
+      if (status >= 500 || err?.cause) {
+        const action = path.startsWith("/api/") ? path.split("/").slice(0, 4).join("/").replace(/[a-f0-9]{32}/, "<id>") : "a page";
+        diagnostics.failure(`${req.method} ${action}`, err);
+      }
       sendJson(res, status, { error: status === 500 ? "internal error" : err.message });
     }
   };
@@ -592,13 +601,14 @@ export async function createApp({
     }), 6 * 60 * 60000);
     renewalTimer.unref();
   }
-  server.on("close", () => { transferPromise?.then(t=>t.close()).catch(()=>{}); clearInterval(renewalTimer); managedServer?.close(); provider.capture?.dispose().catch(() => {}); provider.input?.dispose(); });
+  server.on("close", () => { transferPromise?.then(t=>t.close()).catch(()=>{}); clearInterval(renewalTimer); managedServer?.close(); provider.capture?.dispose().catch(() => {}); provider.input?.dispose(); provider.media?.dispose(); });
   return { server, secureServer, managedServer, managed, hub, inputHub, provider, configStore, dockState, state, sessions, secureSessions, lockout };
 }
 
-export async function start({ port, securePort, managedPort, managedHttps = true, host = process.env.WINDOCK_HOST || "", discoveryPort = DISCOVERY_PORT, ...appOptions } = {}) {
+export async function start({ port, securePort, managedPort, managedHttps = true, host = process.env.WINDOCK_HOST || "", discoveryPort = DISCOVERY_PORT,
+  findAddress = () => primaryAddress(undefined, host), addressCheckMs = 5000, onAddressChange = null, ...appOptions } = {}) {
   const choice = serverPortChoice(port, process.env.PORT);
-  const address = primaryAddress(undefined, host);
+  let address = findAddress();
   const certFile = process.env.WINDOCK_TLS_CERT, keyFile = process.env.WINDOCK_TLS_KEY;
   if (Boolean(certFile) !== Boolean(keyFile)) throw new Error("Set both WINDOCK_TLS_CERT and WINDOCK_TLS_KEY; HTTPS configuration is incomplete.");
   const tls = appOptions.tls ?? (certFile ? { cert: await readFile(certFile), key: await readFile(keyFile) } : null);
@@ -634,14 +644,33 @@ export async function start({ port, securePort, managedPort, managedHttps = true
   }
 
   port = binding.port;
-  const endpoint = address ? `http://${address}:${port}` : `http://localhost:${port}`;
-  const secureEndpoint = secureBinding ? `https://${address || "localhost"}:${secureBinding.port}` : null;
-  const managedEndpoint = managedBinding ? `https://${address || "127.0.0.1"}:${managedBinding.port}` : null;
+  const endpoint = () => address ? `http://${address}:${port}` : `http://localhost:${port}`;
+  const secureEndpoint = () => secureBinding ? `https://${address || "localhost"}:${secureBinding.port}` : null;
+  const managedEndpoint = () => managedBinding ? `https://${address || "127.0.0.1"}:${managedBinding.port}` : null;
   const discovery = startDiscovery({ endpoint, secureEndpoint, managedEndpoint, hostId: identity, port: discoveryPort });
   app.state.discoveryPort = discoveryPort;
   const portNotice = [binding.portNotice, secureBinding?.portNotice ? `HTTPS: ${secureBinding.portNotice}` : ""].filter(Boolean).join(" ");
-  return { ...app, endpoint, secureEndpoint, managedEndpoint, pairUrl: managed ? `http://127.0.0.1:${port}/pair` : null,
+  const running = { ...app, get endpoint() { return endpoint(); }, get secureEndpoint() { return secureEndpoint(); },
+    get managedEndpoint() { return managedEndpoint(); }, pairUrl: managed ? `http://127.0.0.1:${port}/pair` : null,
     discovery, port, securePort: secureBinding?.port, managedPort: managedBinding?.port, portNotice };
+  // Started with Windows, WinDock can be faster than Wi-Fi. A lost network keeps the last address.
+  if (onAddressChange) {
+    const timer = setInterval(() => {
+      let found = null;
+      try { found = findAddress(); } catch { /* the chosen adapter is gone for now */ }
+      if (!found || found === address) return;
+      address = found;
+      onAddressChange(running);
+    }, addressCheckMs);
+    timer.unref();
+    app.server.on("close", () => clearInterval(timer));
+  }
+  return running;
+}
+
+/** The changed lines of the ready message, which the tray reads at any time. */
+export function addressMessage({ endpoint, secureEndpoint }) {
+  return `  open:     ${endpoint}\n${secureEndpoint ? `  secure:   ${secureEndpoint}\n` : ""}`;
 }
 
 /** Printed once the host is listening. The Windows tray reads the address and PIN from it. */
@@ -653,7 +682,13 @@ export function readyMessage({ endpoint, secureEndpoint, pairUrl, state, provide
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
 if (isMain) {
-  start()
+  // The Windows tray keeps a log file. Everywhere else the output stays as it was.
+  const tray = process.env.WINDOCK_TRAY === "1";
+  if (tray) installCrashLog();
+  start(tray ? {
+    diagnostics: createDiagnostics({ write: (line) => process.stderr.write(`${line}\n`) }),
+    onAddressChange: (host) => process.stdout.write(addressMessage(host)),
+  } : {})
     .then((host) => {
       process.stdout.write(readyMessage(host));
     })

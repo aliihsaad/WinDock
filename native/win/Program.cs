@@ -11,6 +11,7 @@
 //   control <verb> [value]       volume / media / brightness / power
 //   running                      print the apps that have a window as JSON
 //   nowplaying                   print the current media session as JSON
+//   media-watch                  keep printing it on every change, until stdin closes
 //
 // Exit codes: 0 success, 1 usage error, 2 runtime failure.
 
@@ -46,6 +47,7 @@ internal static class Program
                 "control" => Control(args),
                 "running" when args.Length == 1 => Running(),
                 "nowplaying" => NowPlaying(),
+                "media-watch" when args.Length == 1 => MediaWatch.Run(),
                 "volume" => ReadVolume(),
                 "brightness" => ReadBrightness(args),
                 "capture" => ScreenCapture.Run(args),
