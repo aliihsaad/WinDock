@@ -17,6 +17,13 @@ internal sealed class RestartPolicy
         return _crashes.Count <= Delays.Length ? Delays[_crashes.Count - 1] : null;
     }
 
+    /// <summary>
+    /// Windows ends all programs while signing out, and starting one then shows an error window.
+    /// Should somebody cancel the sign-out, the server comes back after this wait; null when nobody signs out.
+    /// </summary>
+    internal static TimeSpan? SignOutWait(DateTime now, DateTime signingOut) =>
+        now - signingOut < TimeSpan.FromMinutes(1) ? TimeSpan.FromMinutes(2) : null;
+
     /// <summary>Somebody started the server by hand, so earlier crashes no longer count.</summary>
     internal void Reset() => _crashes.Clear();
 }

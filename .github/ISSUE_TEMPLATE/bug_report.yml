@@ -15,7 +15,7 @@ body:
       label: Diagnostics from your PC
       description: |
         Windows, WinDock 0.3.4 or newer: right-click the WinDock icon next to the clock, choose **Copy diagnostics** and paste here.
-        The text contains versions, ports, the number of paired phones and the last log lines. It leaves out PINs, keys, file names and your Windows user name.
+        The text contains versions, ports, the number of secure sessions and the last log lines. It leaves out PINs, keys, file names and your Windows user name.
         Older version or Linux: please write your WinDock version and your Windows version or Linux desktop.
       render: text
     validations:

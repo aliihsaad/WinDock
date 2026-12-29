@@ -14,12 +14,12 @@ const MAX_LINE = 512 * 1024; // A song with its cover needs less than 130 KB.
  * @param {() => import("node:child_process").ChildProcess} opts.start starts the helper
  * @param {() => Promise<string>} opts.fallback one check with a separate process
  * @param {number} [opts.idleMs] stop the helper this long after the last question
- * @param {number} [opts.firstMs] longest wait for the first line
+ * @param {number} [opts.firstMs] longest wait for the first line; Windows may need 13 seconds for connection, song and cover
  * @param {number} [opts.silentMs] the helper prints an empty line every ten seconds; longer silence means it hangs
  * @param {number} [opts.stopMs] time to end by itself before it is stopped
  * @param {number} [opts.retryMs] pause before a helper that failed is tried again
  */
-export function createMediaWatch({ start, fallback, idleMs = 30_000, firstMs = 5000, silentMs = 30_000, stopMs = 2000, retryMs = 60_000, now = Date.now }) {
+export function createMediaWatch({ start, fallback, idleMs = 30_000, firstMs = 15_000, silentMs = 30_000, stopMs = 2000, retryMs = 60_000, now = Date.now }) {
   let worker = null, retryAt = 0, idleTimer = null, disposed = false, checking = null;
 
   // Windows' media service can hang, and each check with it: never have more than one waiting.
@@ -64,7 +64,7 @@ export function createMediaWatch({ start, fallback, idleMs = 30_000, firstMs = 5
       if (ended) return;
       const lines = (buffer + text).split("\n");
       buffer = lines.pop();
-      if (buffer.length > MAX_LINE) return fail();
+      if ([...lines, buffer].some((entry) => entry.length > MAX_LINE)) return fail();
       if (!lines.length) return;
       clearTimeout(aliveTimer);
       aliveTimer = setTimeout(fail, silentMs);

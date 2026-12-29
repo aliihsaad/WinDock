@@ -19,16 +19,20 @@ internal sealed partial class LogFile(string? path, long maxBytes = 1024 * 1024)
     private string OldPath => Path.ChangeExtension(path!, ".old.log");
 
     [GeneratedRegex(@"\bhttps?://\S+", RegexOptions.IgnoreCase)] private static partial Regex Link();
-    [GeneratedRegex(@"([a-z]:[\\/]+Users[\\/]+)[^\\/"":<>|]+", RegexOptions.IgnoreCase)] private static partial Regex UserFolder();
+    // A path can contain spaces, so nobody can tell where it ends: the rest of the line goes too.
+    [GeneratedRegex(@"(?:\b[a-z]:[\\/]|\\\\).*", RegexOptions.IgnoreCase | RegexOptions.Singleline)] private static partial Regex PrivatePath();
     [GeneratedRegex(@"(?<![\w.])\d{6}(?!\w)")] private static partial Regex PairingCode();
 
-    /// <summary>Remove links, pairing codes and the Windows user name.</summary>
-    internal static string Clean(string text)
+    /// <summary>Remove links, pairing codes and paths, which name people and their files.</summary>
+    internal static string Clean(string text, string? appFolder = null)
     {
-        text = UserFolder().Replace(Link().Replace(text, "<link>"), "$1<user>");
-        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (profile.Length > 3) text = text.Replace(profile, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
-        return PairingCode().Replace(text, "<number>");
+        text = Link().Replace(text, "<link>");
+        // WinDock's own files are not private, and a missing one explains a failed start.
+        var app = appFolder ?? AppContext.BaseDirectory; // Ends with a separator.
+        if (app != Path.GetPathRoot(app))
+            text = text.Replace(app, @"<app>\", StringComparison.OrdinalIgnoreCase)
+                .Replace(app.Replace('\\', '/'), "<app>/", StringComparison.OrdinalIgnoreCase);
+        return PairingCode().Replace(PrivatePath().Replace(text, "<path>"), "<number>");
     }
 
     internal void Write(string text)

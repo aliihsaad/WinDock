@@ -123,19 +123,21 @@ internal sealed partial class TrayApp : ApplicationContext
         _captureTimer.Tick += async (_, _) => await CheckCapture();
         _captureTimer.Tick += async (_, _) => await CheckTransfers();
         if (!smoke) _captureTimer.Start();
-        _restartTimer.Tick += (_, _) => { _restartTimer.Stop(); _restarted = true; StartServer(); };
+        _restartTimer.Tick += (_, _) => Restart();
         SystemEvents.SessionEnding += OnSessionEnding;
 
         if (smoke)
         {
             var deadline = DateTime.UtcNow.AddSeconds(smokeRestart ? 30 : 20);
             var crashPending = smokeRestart;
+            Process? crashed = null;
             _smokeTimer = new System.Windows.Forms.Timer { Interval = 200 };
             _smokeTimer.Tick += (_, _) =>
             {
-                if (_pin != "----" && _endpoint.StartsWith("http://") && _server is { HasExited: false })
+                // A killed process needs a moment to end, and must not count as its own successor.
+                if (_pin != "----" && _endpoint.StartsWith("http://") && _server is { HasExited: false } && _server != crashed)
                 {
-                    if (crashPending) { crashPending = false; _server.Kill(); return; }
+                    if (crashPending) { crashPending = false; crashed = _server; _server.Kill(); return; }
                     Console.WriteLine(smokeRestart ? "TRAY OK: server restarted after a crash, URL and PIN received"
                         : "TRAY OK: server started, URL and PIN received");
                     ExitThread();
@@ -235,10 +237,7 @@ internal sealed partial class TrayApp : ApplicationContext
         // The exit code of a killed process is a large negative number; users know the hexadecimal form.
         var code = exitCode is >= 0 and < 1000 ? exitCode.ToString() : $"0x{exitCode:X8}";
         _log.Write($"server stopped with code {code}{(reason.Length > 0 ? ": " + reason : "")}");
-        // Windows ends all programs while signing out, and starting one then shows an error window.
-        // Should somebody cancel the sign-out, the server comes back a little later.
-        var signingOut = DateTime.UtcNow - _signingOut < TimeSpan.FromMinutes(1);
-        var wait = signingOut ? TimeSpan.FromMinutes(2) : _restarts.OnExit(DateTime.UtcNow, wasReady);
+        var wait = RestartPolicy.SignOutWait(DateTime.UtcNow, _signingOut) ?? _restarts.OnExit(DateTime.UtcNow, wasReady);
         if (wait is not { } delay)
         {
             Fail($"{(wasReady ? "The server stopped several times." : "The server could not start.")} {(reason.Length > 0 ? reason : $"Exit code {code}.")}");
@@ -246,8 +245,22 @@ internal sealed partial class TrayApp : ApplicationContext
         }
         _log.Write($"restarting in {delay.TotalSeconds:0} seconds");
         ShowNotRunning("restarting…", "WinDock — restarting");
+        RestartIn(delay);
+    }
+
+    private void RestartIn(TimeSpan delay)
+    {
         _restartTimer.Interval = (int)delay.TotalMilliseconds;
         _restartTimer.Start();
+    }
+
+    private void Restart()
+    {
+        _restartTimer.Stop();
+        // The sign-out may have begun after this restart was planned.
+        if (RestartPolicy.SignOutWait(DateTime.UtcNow, _signingOut) is { } wait) { RestartIn(wait); return; }
+        _restarted = true;
+        StartServer();
     }
 
     private void ShowNotRunning(string endpoint, string iconText)
@@ -279,7 +292,7 @@ internal sealed partial class TrayApp : ApplicationContext
     /// <summary>For bug reports. The text only goes to the clipboard; the user sees it before sending it.</summary>
     private async Task CopyDiagnostics()
     {
-        int? port = null, securePort = null, phones = null;
+        int? port = null, securePort = null, sessions = null;
         var server = _endpoint; // "starting…", "restarting…" or "not running"
         if (Uri.TryCreate(_endpoint, UriKind.Absolute, out var endpoint))
         {
@@ -289,13 +302,13 @@ internal sealed partial class TrayApp : ApplicationContext
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(3));
-                (securePort, phones) = Diagnostics.ReadServer(await _captureHttp.GetStringAsync(
+                (securePort, sessions) = Diagnostics.ReadServer(await _captureHttp.GetStringAsync(
                     $"http://127.0.0.1:{endpoint.Port}/api/pairing/diagnostics", timeout.Token));
                 server = "running";
             }
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { if (_stopping) return; }
         }
-        var text = Diagnostics.Build(new DiagnosticsInfo(Version, Environment.OSVersion.Version, server, port, securePort, phones, ReadStartup()), _log.Tail(40));
+        var text = Diagnostics.Build(new DiagnosticsInfo(Version, Environment.OSVersion.Version, server, port, securePort, sessions, ReadStartup()), _log.Tail(40));
         try
         {
             // Another program can hold the clipboard for a moment.

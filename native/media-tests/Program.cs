@@ -55,16 +55,15 @@ checks = 0;
 {
     using var watch = new Watch(refreshMs: 40);
     Check(watch.Next() == "one" && watch.Next() == "" && watch.Next() == "", "a sign of life comes regularly");
+    Thread.Sleep(200); // A busy PC: several signs of life are waiting already.
     watch.Song = "missed";
-    var line = watch.Next();
-    Check((line == "" ? watch.Next() : line) == "missed", "a change that Windows did not report is found anyway");
+    Check(watch.NextSong() == "missed", "a change that Windows did not report is found anyway");
 }
 {
     using var watch = new Watch(refreshMs: 40);
     watch.Next();
     watch.Failures = 2; watch.Song = "after a hiccup";
-    string? line; do line = watch.Next(); while (line == "");
-    Check(line == "after a hiccup" && !watch.Finished(30), "two failed reads in a row are survived");
+    Check(watch.NextSong() == "after a hiccup" && !watch.Finished(30), "two failed reads in a row are survived");
     watch.Failures = 100;
     Check(watch.Finished() && watch.Error is InvalidOperationException, "lasting failure ends the helper, so WinDock can use the old check");
 }
@@ -102,6 +101,13 @@ internal sealed class Watch : IDisposable
         return Song;
     }
     internal string? Next(int ms = 5000) => _lines.TryTake(out var line, ms) ? line : null;
+    /// <summary>The next song, past the signs of life that are already waiting.</summary>
+    internal string? NextSong(int ms = 5000)
+    {
+        for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.ElapsedMilliseconds < ms;)
+            if (Next(ms) is var line && line != "") return line;
+        return null;
+    }
     internal bool Finished(int ms = 5000) => _thread.Join(ms);
     public void Dispose() { End.Set(); _thread.Join(5000); }
 }

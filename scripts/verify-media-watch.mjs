@@ -2,6 +2,7 @@
 import { EventEmitter } from "node:events";
 import { spawn } from "node:child_process";
 import { PassThrough } from "node:stream";
+import { mock } from "node:test";
 import { createChecker } from "./lib/assert.mjs";
 import { createMediaWatch } from "../src/platform/media-watch.js";
 import { createProvider } from "../src/platform/index.js";
@@ -75,6 +76,7 @@ function setup({ helpers = () => new FakeHelper(), ...options } = {}) {
     "cannot be started": (helper) => helper.emit("error", Object.assign(new Error("spawn"), { code: "ENOENT" })),
     "never answers": () => {},
     "floods its output": (helper) => helper.stdout.write("x".repeat(600 * 1024)),
+    "sends a line that is too long": (helper) => helper.stdout.write(song("x".repeat(600 * 1024)) + "\n"),
   })) {
     const s = setup({ idleMs: 1000 });
     const answer = s.watch.read(); fail(s.started[0]);
@@ -90,6 +92,25 @@ function setup({ helpers = () => new FakeHelper(), ...options } = {}) {
   }
   const s = setup({ helpers: () => { throw new Error("spawn refused"); } });
   t.equal(await s.watch.read(), song("from the old check"), "even a refused start only means the old check");
+}
+{
+  // Right after a PC starts, the connection (5 s), the song (5 s) and its cover (3 s) can all be slow.
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const soon = () => new Promise(setImmediate);
+    const slow = setup({ firstMs: undefined, idleMs: undefined });
+    const answer = slow.watch.read();
+    mock.timers.tick(13_000); await soon();
+    slow.started[0].stdout.write(song("Slow") + "\n");
+    t.equal(await answer, song("Slow"), "a slow start is waited for");
+    t.equal(slow.checks, 0, "without a second check");
+    slow.watch.dispose();
+    const hanging = setup({ firstMs: undefined, idleMs: undefined });
+    const instead = hanging.watch.read();
+    mock.timers.tick(15_000);
+    t.equal(await instead, song("from the old check"), "but not for ever");
+    t.ok(hanging.started[0].killed, "and the hanging helper is stopped");
+  } finally { mock.timers.reset(); }
 }
 {
   // Windows' media service can hang. Then every check hangs, so there must never be more than one.

@@ -1,5 +1,5 @@
 /** Safe log lines: enough to find a problem, never what the user typed, opened or played. */
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -73,7 +73,7 @@ try {
     if (args[0] === "running") return { stdout: JSON.stringify([{ Id: 7, Handle: 9, ProcessName: "notepad", MainWindowTitle: secret, Path: "C:\\Windows\\notepad.exe" }]) };
     throw helperError({ code: 2, stderr: "focus: Windows refused to bring the window forward" });
   } });
-  const host = await createApp({ provider, configStore: createConfigStore(join(directory, "config.json")),
+  const host = await createApp({ provider, configStore: createConfigStore({ path: join(directory, "config.json") }),
     diagnostics: createDiagnostics({ write: (line) => lines.push(line) }) });
   await new Promise((resolve) => host.server.listen(0, "127.0.0.1", resolve));
   const call = async (path, body) => {
@@ -81,6 +81,7 @@ try {
       { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { status: response.status, json: await response.json() };
   };
+  t.ok(/^[0-9a-f-]{36}\s*$/.test(await readFile(join(directory, "config.json.host-id"), "utf8").catch(() => "")), "the test keeps its state in its own folder");
   const failed = await call("/api/apps/focus", { pid: 7 });
   t.equal(failed.status, 500, "the phone still gets a server error");
   t.deepEqual(failed.json, { error: "internal error" }, "and no details");

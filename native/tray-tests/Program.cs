@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Win32;
 using WinDock.Tray;
 
@@ -20,6 +21,10 @@ void Same<T>(T actual, T expected, string message) =>
     Same(policy.OnExit(start.AddSeconds(90), wasReady: true), TimeSpan.FromSeconds(2), "starting it by hand begins a new count");
     Same(policy.OnExit(start.AddMinutes(12), wasReady: true), TimeSpan.FromSeconds(2), "old crashes no longer count");
     Same(policy.OnExit(start.AddMinutes(30), wasReady: false), null, "a start that fails long after a crash shows its error");
+
+    Same(RestartPolicy.SignOutWait(start, DateTime.MinValue), null, "nobody is signing out");
+    Same(RestartPolicy.SignOutWait(start.AddSeconds(30), start), TimeSpan.FromMinutes(2), "no start while Windows signs out, also when the restart was planned before");
+    Same(RestartPolicy.SignOutWait(start.AddMinutes(2.5), start), null, "a cancelled sign-out no longer counts");
 }
 
 // ---- crash reason -----------------------------------------------------------
@@ -46,14 +51,18 @@ void Same<T>(T actual, T expected, string message) =>
 {
     var directory = Path.Combine(Path.GetTempPath(), "windock-tray-tests-" + Guid.NewGuid().ToString("N"));
     var path = Path.Combine(directory, "logs", "windock.log");
+    var culture = CultureInfo.CurrentCulture;
     try
     {
+        // Saudi Arabia's calendar is in another year: the log must not depend on the PC's region.
+        CultureInfo.CurrentCulture = new CultureInfo("ar-SA");
         var log = new LogFile(path, maxBytes: 4000);
         Same(log.Tail(5).Count, 0, "no file yet");
         log.Write("first\r\nsecond");
         var line = log.Tail(5).Single();
         Check(line.EndsWith(" first second"), "one entry stays one line: " + line);
-        Check(DateTime.TryParse(line[..19], out _), "every line starts with date and time: " + line);
+        Check(DateTime.TryParseExact(line[..19], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var written)
+            && Math.Abs((DateTime.Now - written).TotalMinutes) < 5, "every line starts with date and time: " + line);
         log.Write(new string('x', 5000));
         Check(log.Tail(1)[0].Length < 600, "long lines are shortened");
 
@@ -79,14 +88,25 @@ void Same<T>(T actual, T expected, string message) =>
         off.Write("nothing");
         Same(off.Tail(5).Count, 0, "a switched-off log writes nothing");
     }
-    finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
+    finally
+    {
+        CultureInfo.CurrentCulture = culture;
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+    }
 
     var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    Check(!LogFile.Clean($"cannot open {profile}\\AppData\\x.json").Contains(Path.GetFileName(profile)), "the user name is replaced");
-    Same(LogFile.Clean(@"at C:\Users\Jane Doe\AppData\Local\app.js:3"), @"at C:\Users\<user>\AppData\Local\app.js:3", "another user's folder");
-    Check(!LogFile.Clean(@"at C:\Users\Jane O'Brien\app.js").Contains("Brien"), "a user name with an apostrophe");
-    Same(LogFile.Clean("at file:///C:/Users/jane/app/server.js:12:3"), "at file:///C:/Users/<user>/app/server.js:12:3", "a file address");
-    Same(LogFile.Clean("\"C:\\\\Users\\\\jane\\\\x\""), "\"C:\\\\Users\\\\<user>\\\\x\"", "a path inside JSON");
+    Same(LogFile.Clean($"cannot open {profile}\\AppData\\x.json"), "cannot open <path>", "a path in the user's folder");
+    Same(LogFile.Clean(@"WinDock: the saved dock is damaged. The damaged file was kept as D:\Private Client\Personal Dock.json.damaged"),
+        "WinDock: the saved dock is damaged. The damaged file was kept as <path>", "a path with spaces, to its end");
+    Same(LogFile.Clean(@"open '\\server\Private Client\dock.json'"), "open '<path>", "a network path");
+    Same(LogFile.Clean("at file:///C:/Users/jane/app/server.js:12:3"), "at file:///<path>", "a file address");
+    Same(LogFile.Clean("\"C:\\\\Users\\\\jane\\\\x\""), "\"<path>", "a path inside JSON");
+    // WinDock's own files are not private, and a missing one explains a failed start.
+    Same(LogFile.Clean($"Cannot find module '{AppContext.BaseDirectory}src\\input.js'"), @"Cannot find module '<app>\src\input.js'", "WinDock's own file");
+    Same(LogFile.Clean($"at file:///{AppContext.BaseDirectory.Replace('\\', '/')}server.js:12:3"), "at file:///<app>/server.js:12:3", "and its address");
+    Same(LogFile.Clean(@"open C:\Apps\WinDock Private\dock.json", @"C:\Apps\WinDock\"), "open <path>", "a folder that only starts like WinDock's");
+    Same(LogFile.Clean(@"open D:\Private\dock.json", @"D:\"), "open <path>", "WinDock directly on a drive does not reveal the whole drive");
+    Same(LogFile.Clean(@"stopped with code 2: drive C: is full"), "stopped with code 2: drive C: is full", "a drive alone is no path");
     Same(LogFile.Clean("PIN 482913 and 482913."), "PIN <number> and <number>.", "pairing codes");
     Same(LogFile.Clean("port 28620, code 0x80070005, exit 3221225786"), "port 28620, code 0x80070005, exit 3221225786", "ports and error codes stay readable");
     Same(LogFile.Clean("open http://127.0.0.1:8620/pair?x=1 now"), "open <link> now", "links");
@@ -142,17 +162,17 @@ void Same<T>(T actual, T expected, string message) =>
     var text = Diagnostics.Build(new DiagnosticsInfo("0.3.4", new Version(10, 0, 26300), "running", 8620, 8621, 2, StartupState.On),
         ["2026-12-25 10:00:00 WinDock 0.3.4 opened", "2026-12-25 10:00:01 server ready on port 8620"]);
     Same(text, string.Join(Environment.NewLine, "WinDock 0.3.4", "Windows 11 (10.0.26300)", "Server: running", "Ports: 8620, secure 8621",
-        "Securely paired phones: 2", "Start with Windows: on", "", "Log:", "2026-12-25 10:00:00 WinDock 0.3.4 opened",
+        "Active secure sessions: 2", "Start with Windows: on", "", "Log:", "2026-12-25 10:00:00 WinDock 0.3.4 opened",
         "2026-12-25 10:00:01 server ready on port 8620"), "everything that helps, in a readable order");
     var stopped = Diagnostics.Build(new DiagnosticsInfo("0.3.4", new Version(10, 0, 19045), "not running", null, null, null, StartupState.BlockedByWindows), []);
     Check(stopped.Contains("Windows 10 (10.0.19045)"), "Windows 10 is named correctly");
-    Check(stopped.Contains("Ports: unknown") && stopped.Contains("Securely paired phones: unknown"), "a stopped server leaves no gaps: " + stopped);
+    Check(stopped.Contains("Ports: unknown") && stopped.Contains("Active secure sessions: unknown"), "a stopped server leaves no gaps: " + stopped);
     Check(stopped.Contains("Start with Windows: switched off in Windows' settings"), "the startup state is explained");
     Check(stopped.EndsWith("Log:" + Environment.NewLine + "(empty)"), "an empty log is said so");
 
-    Same(Diagnostics.ReadServer("""{"hostId":"x","managedPort":8621,"pairedPhones":3}"""), (8621, 3), "the server's answer");
+    Same(Diagnostics.ReadServer("""{"hostId":"x","managedPort":8621,"secureSessions":3}"""), (8621, 3), "the server's answer");
     Same(Diagnostics.ReadServer("""{"state":"manual HTTPS only"}"""), (null, null), "manual HTTPS has neither value");
-    Same(Diagnostics.ReadServer("""{"managedPort":"x","pairedPhones":-1.5}"""), (null, null), "unexpected values are ignored");
+    Same(Diagnostics.ReadServer("""{"managedPort":"x","secureSessions":-1.5}"""), (null, null), "unexpected values are ignored");
     Same(Diagnostics.ReadServer("[]"), (null, null), "an unexpected answer is ignored");
     Same(Diagnostics.ReadServer("not json"), (null, null), "an unreadable answer is ignored");
 }
