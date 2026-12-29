@@ -13,6 +13,9 @@
 - Windows: an open dock no longer starts a program every two seconds to ask for the
   current song. One helper stays open and waits for changes. On our test PC this took
   about 14% of one processor core before and less than 1% now.
+- Android: the quick controls island touches the top edge again. On devices that reserve
+  space at the top, the app and the page both left that space, so the island hung below
+  the edge. This needs the new Android app.
 - Connection help: say which phones need which port. Port 8620 was called optional,
   although phones connected by address or PIN need it (#66).
 - Security: update the `ws` connection library to 8.23.4, which fixes five known

@@ -160,4 +160,10 @@ t.ok(/minSdk\s+(\d+)/.test(appGradle), "a minSdk is declared");
 t.ok(Number(appGradle.match(/minSdk\s+(\d+)/)[1]) >= 24, "minSdk is at least 24 for modern WebView behaviour");
 t.ok(read("settings.gradle").includes("include ':app'"), "the app module is included in the build");
 
+// The page reads the screen edges as well. Space the app already left must reach it as zero, or the
+// quick controls notch hangs below the edge by the same amount again. EdgeInsetsTest covers it on a device.
+const edges = read("app/src/main/java/com/windock/app/EdgeInsets.kt");
+t.ok(main.includes("keepClearOfEdges(findViewById(R.id.root))"), "the app keeps its views clear of the screen edges");
+t.ok(/\.setInsets\(edges or keyboard, Insets\.NONE\)/.test(edges), "space the app already left is not reported to the page again");
+
 t.done("android verification passed");
