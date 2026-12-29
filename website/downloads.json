@@ -1,31 +1,31 @@
 {
-  "version": "0.3.3",
+  "version": "0.3.4",
   "available": true,
-  "generatedAt": "2026-12-24T18:32:40.426Z",
+  "generatedAt": "2026-12-29T16:53:06.340Z",
   "windows": {
-    "url": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/WinDockSetup.exe",
-    "bytes": 124421053,
-    "sha256": "986608631b5ab438a851653007c73cceddeb0be1f0dee837fa70eb2d73b10dfd"
+    "url": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.4/WinDockSetup.exe",
+    "bytes": 124407415,
+    "sha256": "bd0eae347fb723367a2c2429b7106dd95d986ac9892d9611135d8e7d6b90a574"
   },
   "android": {
-    "url": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/WinDock-android-debug.apk",
-    "bytes": 3110202,
-    "sha256": "3b23b080390619abe841c1cef3564abbc56808331b495cbb74cd7a98c16d55b4",
-    "versionName": "0.3.3",
-    "versionCode": 13
+    "url": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.4/WinDock-android-debug.apk",
+    "bytes": 3110646,
+    "sha256": "26a106e70128532dbf36415e1c398d29e1899f402ea02a49ebdf773e80b9e80c",
+    "versionName": "0.3.4",
+    "versionCode": 14
   },
-  "checksums": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/SHA256SUMS.txt",
+  "checksums": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.4/SHA256SUMS.txt",
   "linux": {
     "arch": {
-      "url": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/WinDock-linux-x64.pkg.tar.zst",
-      "bytes": 44858917,
-      "sha256": "a7c112b50e379e6a63958c82583b0b682ecbffdeb37e9e7bd243b709daeb603d"
+      "url": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.4/WinDock-linux-x64.pkg.tar.zst",
+      "bytes": 44865239,
+      "sha256": "55b84cdb66436a37b63eedc6063e29205c8e7a98cc2f349a94a17076b9e5c005"
     },
     "debian": {
-      "url": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/WinDock-linux-amd64.deb",
-      "bytes": 31890496,
-      "sha256": "e943f96b6017d19c71cbe3210670442013399eeacb66f63df213bd403852f0ab"
+      "url": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.4/WinDock-linux-amd64.deb",
+      "bytes": 31897096,
+      "sha256": "25aa640d944aa9dd245a90380b683e6aa87f4e0845fd4473c52389501d2c9d69"
     },
-    "checksums": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.3/SHA256SUMS-linux.txt"
+    "checksums": "https://github.com/aliihsaad/WinDock/releases/download/v0.3.4/SHA256SUMS-linux.txt"
   }
 }

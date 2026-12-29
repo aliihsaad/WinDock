@@ -4,7 +4,8 @@ WinDock runs by itself on Windows: it can start with Windows, restarts its serve
 a crash, copies diagnostics for a bug report, and checks for the current song with one
 lasting helper. The Android app no longer leaves the space at the screen edges twice.
 See [the changelog](../CHANGELOG.md) and
-[PR #67](https://github.com/aliihsaad/WinDock/pull/67).
+[PR #67](https://github.com/aliihsaad/WinDock/pull/67). Package details are in
+[GITHUB_RELEASE_0.3.4.md](GITHUB_RELEASE_0.3.4.md).
 
 On December 29, 2026, the user confirmed on their physical Android tablet and phone that
 the quick controls island touches the top edge, using a test build of the Android app.
